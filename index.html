@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>AI Workspace · Estudio</title><link rel="stylesheet" href="/style.css">
-<body><aside id="rail"><header><b class="brand">◈</b><strong>AI Workspace</strong><small>v0.0.7</small></header>
+<body><aside id="rail"><header><b class="brand">◈</b><strong>AI Workspace</strong><small>v0.0.8</small></header>
 <button class="primary" id="new">＋　Nuevo chat</button>
 <button id="newCode">✧　Nueva automejora</button><input id="filter" type="search" placeholder="Buscar conversaciones" aria-label="Buscar conversaciones">
 <div class="cap" id="count">CONVERSACIONES</div><nav id="list"></nav>
@@ -11,7 +11,7 @@
 <div id="activity" hidden><div class="row"><i></i><strong id="stage">Preparando</strong><span class="space"></span><small id="elapsed"></small><button id="stop">Detener</button></div><div id="events"></div></div>
 <div class="row meta"><span id="model">Ollama</span><span class="space"></span><span id="usage"></span><progress id="bar" value="0" max="8192"></progress></div>
 <div id="composer"><div class="row"><select id="source" aria-label="Fuente"><option value="chat">Chat</option><option value="github">GitHub</option><option value="folder">Carpeta local</option><option value="web">Internet</option><option value="custom">Personalizar</option><option value="code">Automejora</option></select>
-<select id="profile" aria-label="Modelo"><option value="auto">Auto</option><option value="nvidia">NVIDIA NIM</option><option value="gemini">Google Gemini</option><option value="groq">Groq</option><option value="openrouter">OpenRouter</option><option value="local">Solo local</option><option value="9b">Qwen 9B</option><option value="4b">Qwen 4B</option><option id="coderOption" hidden value="coder">Qwen Coder 7B</option><option value="power">Potencia</option><option value="save">Ahorro</option><optgroup id="newQwen" label="Qwen instalados"></optgroup></select>
+<select id="profile" aria-label="Modelo"><option value="auto">Auto</option><option value="ultra">Nemotron 3 Ultra</option><option value="nvidia">NVIDIA NIM · Auto</option><option value="gemini">Google Gemini</option><option value="groq">Groq</option><option value="openrouter">OpenRouter</option><option value="local">Solo local</option><option value="9b">Qwen 9B</option><option value="4b">Qwen 4B</option><option id="coderOption" hidden value="coder">Qwen Coder 7B</option><option value="power">Potencia</option><option value="save">Ahorro</option><optgroup id="newQwen" label="Qwen instalados"></optgroup></select>
 <span class="space"></span><label id="cloudOpt" hidden><input id="cloud" type="checkbox"> Nube</label><small id="privacy"></small></div>
 <div id="github" hidden><div class="row"><input id="url" aria-label="GitHub" placeholder="https://github.com/usuario/repositorio"><button id="load">Cargar</button></div>
 <label><input id="private" type="checkbox"> Usar mi cuenta de GitHub CLI para una URL privada</label>

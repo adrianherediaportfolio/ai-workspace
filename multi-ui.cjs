@@ -51,6 +51,19 @@ vm.runInNewContext(fs.readFileSync('ui.js','utf8'),ctx)
 const turn=()=>new Promise(r=>setImmediate(r))
 const select=title=>els.list.children.map(row=>row.children[0]).find(n=>n.textContent===title).onclick()
 setImmediate(async()=>{
+ for(const cmd of ['Usa Nemotron Ultra','¿Puedes cambiar a NVIDIA Nemotron 3 Ultra?','/modelo ultra','Nemotron Ultra 3']){
+  ctx.command=cmd
+  assert.equal(vm.runInNewContext('modelCommand(command)',ctx),'ultra')
+ }
+ assert.equal(vm.runInNewContext("modelCommand('¿Qué es Nemotron Ultra?')",ctx),'')
+ vm.runInNewContext("isDesktop=true;trustedNvidia=true;activeProviders([{id:'nvidia',name:'NVIDIA NIM',configured:true,connected:true,status:'Conectado'}])",ctx)
+ els.prompt.value='Usa Nemotron Ultra'
+ await els.send.onclick()
+ assert.equal(els.profile.value,'ultra')
+ assert.equal(els.cloud.checked,true)
+ assert.equal(sent.length,0)
+ vm.runInNewContext('isDesktop=false;trustedNvidia=false;activeProviders([])',ctx)
+ els.profile.value='auto';els.profile.onchange()
  els.prompt.value='Hola A'
  const a=els.send.onclick()
  await turn()

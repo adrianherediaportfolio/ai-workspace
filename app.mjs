@@ -35,7 +35,7 @@ async function info(detail=false){
  inventory(models)
  let gpu='GPU · consulta Ajustes'
  if(detail)try{gpu=cmd('nvidia-smi',['--query-gpu=name,memory.used,memory.total,utilization.gpu','--format=csv,noheader']).trim()}catch{}
- return {trusted:trusted(),testable:models.filter(x=>[big,small,coder].includes(x)||newer(x)),version:'0.0.7',providers:pool.list(),desktop:!!process.connected,revision:versions.status(),models,running,gpu,gh:!!exe('gh'),rg:!!exe('rg')}
+ return {trusted:trusted(),testable:models.filter(x=>[big,small,coder].includes(x)||newer(x)),version:'0.0.8',providers:pool.list(),desktop:!!process.connected,revision:versions.status(),models,running,gpu,gh:!!exe('gh'),rg:!!exe('rg')}
 }
 export async function execute(d,notify,signal,ask=run,cloud=pool){
  const emit=text=>{signal.throwIfAborted();notify({text})}
@@ -181,7 +181,7 @@ export const server=http.createServer(async(req,res)=>{
  }
  case '/providers':return reply(pool.list())
  case '/providers/configure':if(tasks.size&&!d.remove)throw Error('Espera a que terminen las tareas para conectar otra cuenta.');return reply(pool.configure(d))
- case '/providers/test':return reply(await pool.test(d.id))
+ case '/providers/test':return reply(await pool.test(d.id,d.ultraOnly===true))
  case '/self/status':return reply(versions.status())
  case '/self/apply':if(tasks.size)throw Error('Espera al final de la tarea.');return reply(versions.apply(d.id,d.chatId))
  case '/self/confirm':return reply(versions.confirm(d.id))
@@ -243,7 +243,7 @@ export const server=http.createServer(async(req,res)=>{
  pending.delete(d.chatId)
  send({text:'Petición recibida'})
 
- const remembered=trusted()&&['auto','power','nvidia'].includes(d.profile)&&['chat','code'].includes(d.share)&&!d.web&&!d.repo&&!d.dir&&d.share===scopeFor(d)
+ const remembered=trusted()&&['auto','power','nvidia','ultra'].includes(d.profile)&&['chat','code'].includes(d.share)&&!d.web&&!d.repo&&!d.dir&&d.share===scopeFor(d)
  d.nvidiaOnly=remembered
  if(!remembered&&d.share&&d.share===scopeFor(d)&&['private','folder','code','github','web'].includes(d.share)){
   if(!process.connected||waiting)throw Error('Autoriza la consulta en la edición de escritorio o usa IA local.')

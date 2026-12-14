@@ -1,5 +1,5 @@
 import {googleRequest,googleResponse,googleFailure,networkFailure} from './gemini.mjs'
-import {nemotron,discover,localKey} from './nvidia.mjs'
+import {ultra,nemotron,discover,localKey} from './nvidia.mjs'
 import {compact,local,coder,newer} from './router.mjs'
 
 // Provider addresses, prices and model IDs are never supplied by a chat or by a model.
@@ -10,6 +10,7 @@ const catalog=[
  ['groq','Groq','https://api.groq.com/openai/v1/chat/completions','https://console.groq.com/keys',['openai/gpt-oss-120b','openai/gpt-oss-20b']]
 ]
 export function targets(d){
+ if(d.profile==='ultra')return ['nvidia']
  if(['auto','power'].includes(d.profile))return d.nvidiaOnly?['nvidia']:['nvidia','gemini','openrouter','groq']
  return catalog.some(([id])=>id===d.profile)?[...new Set([d.profile,'nvidia'])]:[]
 }
@@ -80,6 +81,10 @@ export function providers(send=fetch,now=Date.now,loadKey=localKey,remember=()=>
   const controller=p.controller
   const google=p.id==='gemini'
   const body={model,messages:messagesFor(compact(opts.messages,Math.floor(ctx*1.65)),format,google),stream:false,max_tokens:opts.test?512:opts.mode==='power'||format?4096:3000}
+  if(model===ultra){
+   body.chat_template_kwargs={enable_thinking:!opts.test}
+   if(!opts.test)body.max_tokens=8192
+  }
   if(tools.length)body.tools=tools
   if(format&&p.id!=='nvidia')body.response_format={type:'json_object'}
   if(p.id==='openrouter')body.provider={data_collection:'deny',require_parameters:true,max_price:{prompt:0,completion:0,request:0}}
@@ -91,7 +96,7 @@ export function providers(send=fetch,now=Date.now,loadKey=localKey,remember=()=>
   try{
    const {headers,payload}=google?googleRequest(body,p.key):{headers:{Authorization:'Bearer '+p.key},payload:body}
    const url=google?p.url+model+':generateContent':p.url
-   r=await send(url,{method:'POST',headers:{...headers,'Content-Type':'application/json'},redirect:'error',body:JSON.stringify(payload),signal:AbortSignal.any([controller.signal,AbortSignal.timeout(opts.test?45000:90000),...(signal?[signal]:[])])})
+   r=await send(url,{method:'POST',headers:{...headers,'Content-Type':'application/json'},redirect:'error',body:JSON.stringify(payload),signal:AbortSignal.any([controller.signal,AbortSignal.timeout(model===ultra?(opts.test?60000:180000):opts.test?45000:90000),...(signal?[signal]:[])])})
    signal?.throwIfAborted();controller.signal.throwIfAborted()
    const left=r.headers.get('x-ratelimit-remaining-requests')
    p.remaining=left!=null&&/^\d+$/.test(left)?Number(left):null
@@ -102,6 +107,7 @@ export function providers(send=fetch,now=Date.now,loadKey=localKey,remember=()=>
    const used=number(data.usage?.prompt_tokens),output=number(data.usage?.completion_tokens)
    p.tokens+=used+output
    if(data.usage?.cost>0){p.key='';if(p.id==='nvidia'){p.autoLoad=false;remember(false)}p.status='Coste comunicado. Desconectado.';controller.abort();notify({text:p.name+' desconectado por coste informado'});return null}
+   if(model===ultra&&data.model&&data.model!==ultra)throw Error('Modelo distinto')
    const message=normalize(data,tools,format)
    const actual=p.id==='openrouter'&&/^[\w.\/:-]{1,120}$/.test(data.model)?p.name+' · '+data.model:label
    p.until=0;p.status='Conectado · '+actual
@@ -114,7 +120,11 @@ export function providers(send=fetch,now=Date.now,loadKey=localKey,remember=()=>
    const delay=retryTime(r?.headers.get('retry-after'),now())||retryTime(problem?.retry,now())||(status===429?retryTime(r.headers.get('x-ratelimit-reset-requests'),now()):0)
    const auth=[401,402,403].includes(status)
    p.status=problem?.status?problem.status:status===410?'HTTP 410 · modelo retirado. Pulsa Probar para actualizar el catálogo':status===404?'HTTP 404 · modelo no disponible':status===401?'HTTP 401 · clave rechazada, caducada o revocada':auth?'HTTP '+status+' · revisa permisos y plan':status>=500?'HTTP '+status+' · servicio no disponible temporalmente':status===429?'Cuota temporal agotada':r?.ok?'Respuesta incompleta o inválida':status?'HTTP '+status:networkFailure(err)
-   if(status===410&&p.id==='nvidia')p.models=p.models.filter(m=>m!==model)
+   if(model===ultra){
+    if(err.message==='Modelo distinto')p.status='El servidor respondió con otro modelo'
+    p.status='Nemotron Ultra · '+p.status
+   }
+   if((status===410||model===ultra&&status===404)&&p.id==='nvidia')p.models=p.models.filter(m=>m!==model)
    if(google&&status===400)p.until=now()+15000
    if(auth||status===429||!r||status>=500&&!(google&&status===503&&model===p.models[0])||delay)p.until=now()+(delay||(auth?300000:status===429?60000:15000))
    notify({text:label+' · '+p.status+(p.until>now()?' · reintento en '+Math.ceil((p.until-now())/1000)+' s':'')})
@@ -128,19 +138,21 @@ export function providers(send=fetch,now=Date.now,loadKey=localKey,remember=()=>
    if(!p?.key)continue
    const generation=p.controller
    if(p.until>now()){opts.notify?.({text:p.name+' en pausa · '+Math.ceil((p.until-now())/1000)+' s'});continue}
-   if(p.id==='nvidia'&&(opts.test||!p.models.length)){
+   const pinned=p.id==='nvidia'&&opts.ultraOnly===true
+   if(p.id==='nvidia'&&!pinned&&(opts.test||!p.models.length)){
     opts.signal?.throwIfAborted()
     const available=await discover(send,p.key,generation.signal).catch(()=>[])
     if(generation.signal.aborted)continue
     if(available.length)p.models=available
     else if(opts.test)p.models=[nemotron]
    }
-   for(const model of p.models){
+   for(const model of pinned?[ultra]:p.models){
     opts.signal?.throwIfAborted()
     if(generation.signal.aborted||p.until>now())break
     const result=await request(p,model,opts)
+    if(result&&pinned&&!p.models.includes(ultra))p.models=[ultra,...p.models]
     if(result){if(p.id==='gemini'&&model!==p.models[0])p.models=[model,...p.models.filter(x=>x!==model)];return result}
-    if(p.id==='nvidia'&&!p.models.length&&!generation.signal.aborted){
+    if(!pinned&&p.id==='nvidia'&&!p.models.length&&!generation.signal.aborted){
      p.status='HTTP 410 · modelo retirado. Prueba de nuevo para revisar el catálogo.'
      p.until=now()+60000
     }
@@ -148,9 +160,9 @@ export function providers(send=fetch,now=Date.now,loadKey=localKey,remember=()=>
   }
   return null
  }
- async function test(id){
+ async function test(id,ultraOnly=false){
   if(!entries.some(p=>p.id===id&&p.key))throw Error('Conecta primero el proveedor.')
-  await remote({test:true,messages:[{role:'system',content:'Respond briefly.'},{role:'user',content:'Reply OK.'}]},id)
+  await remote({test:true,ultraOnly:id==='nvidia'&&ultraOnly,messages:[{role:'system',content:'Respond briefly.'},{role:'user',content:'Reply OK.'}]},id)
   return list()
  }
  function restoreNvidia(){
@@ -166,11 +178,11 @@ export function dispatch(pool,d,ask,notify,signal,complex){
  const enabled=!!scope&&scope===d.share&&pool.list().some(p=>p.configured)
  const cloudFirst=enabled
  return async opts=>{
-  const options={...opts,notify,signal,complex,key:null,mode:localMode(d,complex)}
+  const options={...opts,ultraOnly:d.profile==='ultra',notify,signal,complex,key:null,mode:localMode(d,complex)}
   if(cloudFirst){
    const response=await pool.remote(options,targets(d))
    if(response)return response
-   notify({text:'Sin respuesta válida de la nube · pasando a Ollama'})
+   notify({text:d.profile==='ultra'?'Ultra no respondió · pasando a Qwen local':'Sin respuesta válida de la nube · pasando a Ollama'})
   }
   return ask(options)
  }

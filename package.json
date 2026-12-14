@@ -1,7 +1,7 @@
 {
   "name": "ai-workspace",
   "productName": "AI Workspace",
-  "version": "0.0.7",
+  "version": "0.0.8",
   "private": true,
   "main": "desktop.cjs",
   "scripts": {

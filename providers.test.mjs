@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {providers,dispatch,scopeFor,installCoder} from './providers.mjs'
 import {execute} from './app.mjs'
 import {router,local,small,big,coder,probe,releases,inventory,chain} from './router.mjs'
-import {parseKey,nemotron} from './nvidia.mjs'
+import {parseKey,ultra,nemotron} from './nvidia.mjs'
 test('NVIDIA rechaza credenciales en el panel y no abre conexiones sin configurar el archivo',async()=>{
  let requests=0
  const pool=providers(async()=>{requests++},Date.now,()=>parseKey('NVIDIA_API_KEY='))
@@ -234,4 +234,47 @@ test('Catálogo y prueba de Qwen sin borrar modelos anteriores',async()=>{
   assert(r.ok)
   await assert.rejects(probe('other:1b',assert.fail))
  }finally{inventory([])}
+})
+
+test('Ultra explícito usa NVIDIA directamente sin enviar a Google ni Super',async()=>{
+ const calls=[]
+ const p=poolWith(async(url,o)=>{
+  calls.push([url,JSON.parse(o.body)])
+  return ok('listo',ultra)
+ },['gemini','nvidia'])
+ const r=await dispatch(p,{profile:'ultra',share:'chat'},assert.fail,()=>{},signal,false)(opts)
+ assert.equal(r.model,'NVIDIA NIM · '+ultra)
+ assert.equal(calls.length,1)
+ assert.equal(calls[0][0],'https://integrate.api.nvidia.com/v1/chat/completions')
+ assert.equal(calls[0][1].model,'nvidia/nemotron-3-ultra-550b-a55b')
+ assert.equal(calls[0][1].chat_template_kwargs.enable_thinking,true)
+})
+test('Auto prioriza Ultra tras descubrirlo y permite relevo a Super',async()=>{
+ const calls=[]
+ const p=poolWith(async(url,o)=>{
+  if(o.method==='GET')return Response.json({data:[{id:nemotron},{id:ultra}]})
+  const m=JSON.parse(o.body).model
+  calls.push(m)
+  return calls.length===2?new Response('',{status:410}):ok('bien',m)
+ },['nvidia'])
+ assert((await p.test('nvidia'))[2].status.includes(ultra))
+ const r=await dispatch(p,{profile:'auto',share:'chat'},assert.fail,()=>{},signal,false)(opts)
+ assert.deepEqual(calls,[ultra,ultra,nemotron])
+ assert(r.model.includes(nemotron))
+})
+test('Probar Ultra no da por válida una respuesta de Super ni cambia de modelo',async()=>{
+ const p=poolWith(async()=>ok('OK',nemotron),['nvidia'])
+ const row=(await p.test('nvidia',true))[2]
+ assert.equal(row.calls,1)
+ assert.equal(row.connected,false)
+ assert.match(row.status,/otro modelo/)
+})
+test('Ultra respeta permisos de Automejora y vuelve al equipo si falla',async()=>{
+ const p=poolWith(async()=>new Response('',{status:403}),['nvidia','gemini'])
+ for(const share of ['chat','code']){
+  const r=await dispatch(p,{profile:'ultra',share,selfCode:true},o=>o.mode,()=>{},signal,true)(opts)
+  assert.equal(r,'local')
+  assert.equal(p.list()[2].calls,share==='code'?1:0)
+ }
+ assert.equal(p.list()[1].calls,0)
 })

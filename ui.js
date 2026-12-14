@@ -326,14 +326,15 @@ let connectedProviders=[],isDesktop=false
 const consent=new Set()
 let providerRows=[],trustedNvidia=false,localRows=[],installed=[],available=[],catalogText='',testing=false
 const declined=new Set()
+function providerId(id){return id==='ultra'?'nvidia':id}
 function route(kind){
- const id=$('profile').value
+ const id=providerId($('profile').value)
  if(['nvidia','gemini','openrouter','groq'].includes(id)&&!providerRows.some(p=>p.configured&&p.id===id))return []
  const list=['auto','power'].includes(id)?(trustedNvidia&&['chat','code'].includes(kind)?['nvidia']:['nvidia','gemini','openrouter','groq']):['gemini','groq','openrouter','nvidia'].includes(id)?[...new Set([id,'nvidia'])]:[]
  return list.map(x=>providerRows.find(p=>p.id===x&&p.configured)).filter(Boolean)
 }
 function automatic(kind){
- return trustedNvidia&&['chat','code'].includes(kind)&&['auto','power','nvidia'].includes($('profile').value)
+ return trustedNvidia&&['chat','code'].includes(kind)&&['auto','power','nvidia','ultra'].includes($('profile').value)
 }
 function allowed(kind){
  const key=scopeKey(kind)
@@ -343,8 +344,10 @@ function modelCommand(value){
  const t=value.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f¿?¡!,]/g,'').trim().replace(/[. ]+$/,'').replace(/^hola\s+/,'').replace(/\s+por favor$/,'')
  if(/^(?:que (?:modelo|agente|ia) (?:eres|usas|utilizas|estas usando|se esta usando)|eres (?:de )?(?:nvidia|gemini|qwen)|\/modelo)$/.test(t))return 'info'
  const m=t.replace(/^quiero que cambies /,'cambia ').replace(/^cambia de modelo a /,'cambia a ').match(/^(?:\/modelo\s+|(?:(?:me )?(?:puedes|podrias|quiero que|quiero)\s+)?(?:cambia(?:r|s|te|me|rte)?|pasar?|usa(?:r|s)?|utiliza(?:r|s)?|pon(?:er|me)?|activa(?:r)?|vuelve)(?: el modelo)?\s+(?:(?:a|al|el|la|modo|modelo|de|del)\s+)*)(.+)$/)
+ if(/^(?:nvidia )?(?:nemotron )?(?:3 )?ultra(?: 3)?$/.test(t))return 'ultra'
  if(!m)return ''
  const name=m[1].replace(/\s+/g,'')
+ if(/^(?:nvidia)?(?:nemotron)?(?:3)?ultra(?:3|550b|550ba55b)?$/.test(name))return 'ultra'
  return new Map([['nvidia','nvidia'],['nvidianim','nvidia'],['nvidianemotron','nvidia'],['nemotron','nvidia'],['google','gemini'],['gemini','gemini'],['googlegemini','gemini'],['openrouter','openrouter'],['groq','groq'],['auto','auto'],['automatico','auto'],['local','local'],['sololocal','local'],['potencia','power'],['ahorro','save'],['qwen','local'],['qwen9b','9b'],['qwen3.59b','9b'],['qwen4b','4b'],['qwen3.54b','4b'],['qwencoder','coder']]).get(name)||installed.find(x=>/^qwen\d+(?:\.\d+)?:\d+b$/.test(x)&&x.replace(':','')===name)||''
 }
 function selectModel(id,kind){
@@ -353,7 +356,7 @@ function selectModel(id,kind){
   const last=chat.items.slice().reverse().find(x=>x.role==='assistant'&&!x.failed&&x.stats?.model)
   return notice('Agente de AI Workspace · '+(kind==='code'?'Automejora':'Asistente')+' · '+(last?'Última respuesta de '+last.stats.model:'Todavía no hay respuesta de un modelo.')+' · Selección actual: '+$('profile').value)
  }
- if(['nvidia','gemini','groq','openrouter'].includes(id)&&!providerRows.some(p=>p.id===id&&p.configured))return notice('Conecta '+id+' en Ajustes y actualizaciones.')
+ if(['nvidia','gemini','groq','openrouter'].includes(providerId(id))&&!providerRows.some(p=>p.id===providerId(id)&&p.configured))return notice('Conecta '+providerId(id)+' en Ajustes y actualizaciones.')
  if(id==='coder'&&$('coderOption').hidden)return notice('Descarga Qwen Coder en Ajustes.')
  $('profile').value=id
  $('profile').onchange()
@@ -441,7 +444,7 @@ function privacy(){
  const can=cloudReady(kind)
  $('cloudOpt').hidden=!can
  $('cloud').checked=can&&allowed(kind)
- $('privacy').textContent=$('cloud').checked?route(kind).map(p=>p.name.replace('Google AI Studio','Gemini')).join(' → ')+' → local':kind==='web'||kind==='github'?'Internet · IA local':'IA local'
+ $('privacy').textContent=$('cloud').checked?route(kind).map(p=>$('profile').value==='ultra'?'Nemotron Ultra':p.name.replace('Google AI Studio','Gemini')).join(' → ')+' → local':kind==='web'||kind==='github'?'Internet · IA local':'IA local'
 }
 $('cloud').onchange=()=>{
  const id=scopeKey($('source').value)
@@ -495,6 +498,12 @@ async function panel(action='providers',body={}){
     const test=node('button','Probar'),remove=node('button','Desconectar')
     test.onclick=async()=>{test.disabled=true;try{await panel('providers/test',{id:p.id})}finally{test.disabled=false}}
     remove.onclick=()=>panel('providers/configure',{id:p.id,remove:true})
+    if(p.id==='nvidia'){
+     const ultraTest=node('button','Probar Ultra')
+     ultraTest.onclick=async()=>{ultraTest.disabled=true;try{await panel('providers/test',{id:'nvidia',ultraOnly:true})}finally{ultraTest.disabled=false}}
+     buttons.append(ultraTest)
+     card.append(node('small','Ultra 550B · Probar Ultra usa solo ese modelo y consume cuota. En chat, Qwen local actúa como respaldo.'))
+    }
     buttons.append(test,remove)
    }else{
     const input=node('input'),check=node('input'),terms=node('label'),add=node('button','Conectar','primary')
@@ -667,7 +676,7 @@ $('send').onclick=async()=>{
   $('cloud').checked=true;$('cloud').onchange()
  }
  const share=cloudReady(kind)&&allowed(kind)?sharingScope(kind):''
- if(!share&&['nvidia','gemini','groq','openrouter'].includes($('profile').value))return notice('Activa Nube y conecta el proveedor o selecciona un modelo local.')
+ if(!share&&['ultra','nvidia','gemini','groq','openrouter'].includes($('profile').value))return notice('Activa Nube y conecta el proveedor o selecciona un modelo local.')
  c.restricted=!share
  c.dir=kind==='folder'?$('folder').value.trim():''
  if(kind!=='github')resetRepo()

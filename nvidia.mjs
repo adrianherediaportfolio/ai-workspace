@@ -2,6 +2,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
 import {execFileSync} from 'node:child_process'
+export const ultra='nvidia/nemotron-3-ultra-550b-a55b'
 export const nemotron='nvidia/nemotron-3.5-super-vl-120b-a12b'
 const fallback='nvidia/nemotron-3-super-120b-a12b'
 export const settingsFile=path.join(os.homedir(),'.config','nvidia','agent.env')
@@ -60,5 +61,5 @@ export async function discover(send,key,signal){
  const r=await send('https://integrate.api.nvidia.com/v1/models',{method:'GET',redirect:'error',headers:{Authorization:'Bearer '+key},signal:AbortSignal.any([signal,AbortSignal.timeout(10000)])})
  if(!r.ok)return []
  const ids=new Set((await r.json()).data.map(m=>m.id))
- return [nemotron,fallback].filter(id=>ids.has(id))
+ return [ultra,nemotron,fallback].filter(id=>ids.has(id))
 }

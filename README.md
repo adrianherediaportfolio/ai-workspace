@@ -1,4 +1,4 @@
-# AI Workspace v0.0.7
+# AI Workspace v0.0.8
 
 Asistente de programación para Windows con sesiones locales, lectura de GitHub y modelos Qwen mediante Ollama. Automejora permite conversar y preparar cambios en el mismo chat. Para pedir una propuesta explícitamente, escribe **/automejora** seguido del cambio.
 
@@ -41,13 +41,19 @@ ollama pull qwen3.5:4b-q4_K_M
 - **Internet** consulta fuentes públicas o una URL. Las búsquedas y rutas se envían a los servicios consultados. Evita información confidencial.
 - **Automejora** permite pedir cambios en la interfaz HTML, CSS y JavaScript. Revisa el código antes de probarlo. Los controles automáticos no garantizan la seguridad del código generado. Confirma la prueba antes de 60 segundos o vuelve a la interfaz anterior. También puedes usar **Restaurar-interfaz.cmd**.
 
-## Proveedores opcionales en la versión 0.0.7
+## Nemotron 3 Ultra
+
+En Ajustes → NVIDIA NIM usa **Probar Ultra** para enviar un saludo exclusivamente a [Nemotron 3 Ultra](https://build.nvidia.com/nvidia/nemotron-3-ultra-550b-a55b). Se utiliza la misma clave local y se consume cuota del proveedor. El acceso depende de la cuenta.
+
+Selecciona **Nemotron 3 Ultra** o escribe **Usa Nemotron Ultra**. El perfil intenta Ultra directamente incluso si el catálogo no se pudo consultar. Si falla, pasa a Ollama local y muestra el relevo en Actividad. Usa **/modelo** para comprobar la última respuesta. Con **Auto** o **NVIDIA NIM · Auto**, la consulta del catálogo da prioridad a Ultra si está listado. Se mantienen los permisos de envío a NVIDIA y la revisión de cambios de Automejora.
+
+## Proveedores opcionales en la versión 0.0.8
 
 La instalación funciona sin claves. Para configurar una cuenta, abre **Ajustes y actualizaciones → Modelos y proveedores**, pulsa **Obtener clave**, comprueba el plan gratuito y conecta la clave en su tarjeta. Usa **Probar** para verificar una respuesta real con un mensaje breve. Se consume cuota. Al cerrar el servidor se limpia la memoria de sesión. El archivo privado de NVIDIA permanece en tu equipo. No las pegues en el chat.
 
 | Orden | Proveedor | Modelos permitidos |
 | --- | --- | --- |
-| 1 | [NVIDIA NIM](https://build.nvidia.com/settings/api-keys) | nvidia/nemotron-3.5-super-vl-120b-a12b y Nemotron 3 Super si está disponible |
+| 1 | [NVIDIA NIM](https://build.nvidia.com/settings/api-keys) | nvidia/nemotron-3-ultra-550b-a55b, nvidia/nemotron-3.5-super-vl-120b-a12b y Nemotron 3 Super si está disponible |
 | 2 | [Google AI Studio](https://aistudio.google.com/apikey) | gemini-3.8-flash y gemini-3.1-flash-lite |
 | 3 | [OpenRouter](https://openrouter.ai/keys) | z-ai/glm-5.3:free y openrouter/free |
 | 4 | [Groq](https://console.groq.com/keys) | openai/gpt-oss-120b y openai/gpt-oss-20b |
