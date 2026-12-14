@@ -7,7 +7,7 @@ import {validate} from './changes.mjs'
 const repo='adrianherediaportfolio/ai-workspace',api='https://api.github.com/repos/'+repo
 const ui=['index.html','ui.js','style.css']
 export const blob=b=>createHash('sha1').update('blob '+Buffer.byteLength(b)+'\0').update(b).digest('hex')
-const headers={'User-Agent':'AI-Workspace/0.0.2'}
+const headers={'User-Agent':'AI-Workspace/0.0.3'}
 async function read(url){
  const r=await fetch(url,{headers,redirect:'error',signal:AbortSignal.timeout(30000)})
  if(!r.ok)throw Error('GitHub · HTTP '+r.status+'. Comprueba la conexión o la cuota.')

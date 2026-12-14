@@ -1,6 +1,6 @@
 import {jobs} from './jobs.mjs'
 import {manager} from './changes.mjs'
-import {intent,silenceReply,chatHelp} from './intent.mjs'
+import {intent,silenceReply,chatHelp,interaction,converse} from './intent.mjs'
 import http from 'node:http'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -23,7 +23,7 @@ async function info(detail=false){
  const models=running?(await(await fetch(local+'/api/tags',{redirect:'error',signal:AbortSignal.timeout(6000)})).json()).models.map(m=>m.name):[]
  let gpu='GPU · consulta Ajustes'
  if(detail)try{gpu=cmd('nvidia-smi',['--query-gpu=name,memory.used,memory.total,utilization.gpu','--format=csv,noheader']).trim()}catch{}
- return {version:'0.0.2',desktop:!!process.connected,revision:versions.status(),models,running,gpu,gh:!!exe('gh'),rg:!!exe('rg')}
+ return {version:'0.0.3',desktop:!!process.connected,revision:versions.status(),models,running,gpu,gh:!!exe('gh'),rg:!!exe('rg')}
 }
 export async function execute(d,notify,signal,ask=run){
  const emit=text=>{signal.throwIfAborted();notify({text})}
@@ -36,13 +36,15 @@ export async function execute(d,notify,signal,ask=run){
  if(d.profile==='local'&&(d.repo||d.web))throw Error('Solo local no abre Internet. Cambia a Auto para usar fuentes web.')
  if(!d.repo&&!d.dir&&!d.web&&!d.custom){
   const help=chatHelp(d.prompt)
-  if(help){emit('Consultando controles de conversaciones');return help}
+  if(help&&!d.forceDraft){emit('Consultando controles de conversaciones');return {...help,conversation:true}}
  }
  const route=intent(d)
  if(!d.selfCode&&route==='quiet'){emit('Comprobando el modo de inicio de AI Workspace');return silenceReply()}
  if(d.selfCode||route==='code'){
+ const kind=interaction(d.prompt)
+ if(kind!=='edit'&&!(kind==='talk'&&d.selfCode&&d.forceDraft===true))return converse(d,kind,ask,notify,signal)
  emit('Modo de desarrollo local · solo interfaz')
- return versions.draft(d.prompt,opts=>ask({...opts,notify,signal}),emit,signal,d.chatId,(d.history||[]).filter(m=>m.role==='user'&&m.selfCode).slice(-2).map(m=>String(m.content).slice(0,230)).join('\n'))
+ return versions.draft(d.prompt,opts=>ask({...opts,notify,signal}),emit,signal,d.chatId,(d.history||[]).filter(m=>m.role==='user'&&m.selfCode&&!m.conversation).slice(-2).map(m=>String(m.content).slice(0,230)).join('\n'))
  }
  if(route==='custom')d={...d,custom:true,key:null}
  const {ctx,complex,key}=choose(d)

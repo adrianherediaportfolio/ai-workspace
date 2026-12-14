@@ -132,7 +132,7 @@ function eventRow(row,j){
 function begin(c,type){
  const j={id:c.id,type,stage:'Enviando petición',text:'',events:[],stats:{},start:performance.now()}
  jobs.set(c.id,j);notes.delete(c.id);unread.delete(c.id)
- if(type==='turn')proposals.delete(c.id)
+ if(type==='turn'&&!proposals.get(c.id)?.patch)proposals.delete(c.id)
  if(c===chat){notice('');stats=j.stats;updateBar();meter()}
  renderList()
  return j
@@ -214,6 +214,11 @@ function showItem(item){
  if(!/^https:\/\//i.test(x.url))continue
  const link=node('a','↗ '+x.title);link.href=x.url;link.target='_blank';link.rel='noopener noreferrer';a.append(link)
  }
+ if(item.canDraft){
+  const draft=node('button','Preparar cambio a partir de mi mensaje')
+  draft.onclick=()=>{const prev=chat.items[chat.items.indexOf(item)-1];if(!prev||prev.role!=='user'||jobs.has(chat.id))return;if($('prompt').value.trim())return notice('Guarda primero el borrador actual.');source('code');$('prompt').value='/automejora '+prev.content;$('prompt').focus()}
+  a.append(draft)
+ }
  if(item.chatActions){const action=node('button','Renombrar o cerrar este chat');action.onclick=()=>editChat(chat.id);a.append(action)}
  if(item.failed&&item.role==='assistant'){
   const retry=node('button','Volver a editar')
@@ -231,7 +236,7 @@ function source(value){
  $('prompt').placeholder=value==='code'?'Describe el cambio que quieres en AI Workspace…':'¿En qué trabajamos hoy?'
  $('improve').textContent=value==='code'?'✧ Automejora activa':'✧ Automejora'
  for(const id of ['github','folder','web'])$(id).hidden=value!==id
- $('hint').textContent=({chat:'',folder:'Solo en tu equipo. Los cambios requieren aprobación.',web:'Busca en Wikipedia, GitHub y Stack Overflow o lee enlaces públicos. Escribe arriba solo la consulta que quieras enviar.',github:'Se consultan rutas y fragmentos del repositorio. Análisis local.',code:'Automejora · Describe el cambio directamente. Revisarás el código antes de probarlo. IA local.',custom:'Pide un botón con un prompt reutilizable, color, tamaño de letra, modelo predeterminado o instrucciones.'})[value]
+ $('hint').textContent=({chat:'',folder:'Solo en tu equipo. Los cambios requieren aprobación.',web:'Busca en Wikipedia, GitHub y Stack Overflow o lee enlaces públicos. Escribe arriba solo la consulta que quieras enviar.',github:'Se consultan rutas y fragmentos del repositorio. Análisis local.',code:'Puedes preguntar o pedir un cambio. Escribe /automejora antes de tu petición para preparar una propuesta.',custom:'Pide un botón con un prompt reutilizable, color, tamaño de letra, modelo predeterminado o instrucciones.'})[value]
  $('privacy').textContent=value==='web'||value==='github'?'Internet · IA local':value==='chat'&&$('key').value&&['auto','save','power'].includes($('profile').value)&&!chat.restricted?'Nube habilitada':'IA local'
 }
 function hero(){
@@ -429,8 +434,8 @@ $('send').onclick=async()=>{
  if(jobs.has(chat.id))return
  if(jobs.size>=4)return notice('Ya hay cuatro tareas activas. Puedes escribir un borrador mientras termina una.')
  const c=chat
- let prompt=$('prompt').value.trim(),kind=$('source').value
- if(/^\/(codigo|código|desarrolla|automejora)\s/i.test(prompt)){prompt=prompt.replace(/^\/\S+\s+/,'');kind='code';source(kind)}
+ let forceDraft=false,prompt=$('prompt').value.trim(),kind=$('source').value
+ if(/^\/(codigo|código|desarrolla|automejora)\s/i.test(prompt)){prompt=prompt.replace(/^\/\S+\s+/,'');kind='code';forceDraft=true;source(kind)}
  if(/^\/mejora\s/i.test(prompt)){prompt=prompt.slice(8).trim();kind='custom';source(kind)}
  if(kind!=='code'&&/^https:\/\/github\.com\/[\w-]+(?:\/[\w.-]+)?\/?(?:\s|$)/i.test(prompt)){
  const [url,...rest]=prompt.split(/\s+/);source('github');$('url').value=url;$('prompt').value=rest.join(' ');await load(url);return
@@ -443,8 +448,8 @@ $('send').onclick=async()=>{
  c.dir=kind==='folder'?$('folder').value.trim():''
  if(kind!=='github')resetRepo()
  c.privateRepo=$('private').checked;c.focus=c.repo?$('focus').value:''
- const history=c.items.filter(x=>!x.failed).slice(-30).map(({role,content,selfCode})=>({role,content,selfCode}))
- const args={chatId:c.id,restricted:c.restricted,prompt,history,profile:$('profile').value,repo:c.repo,dir:c.dir,privateRepo:c.privateRepo,focus:c.focus,web:kind==='web',query:$('web').value.trim(),selfCode:kind==='code',custom:kind==='custom',rules:prefs.instructions,key:c.restricted?'':$('key').value.trim()}
+ const history=c.items.filter(x=>!x.failed).slice(-30).map(({role,content,selfCode,conversation})=>({role,content,selfCode,conversation}))
+ const args={chatId:c.id,forceDraft,restricted:c.restricted,prompt,history,profile:$('profile').value,repo:c.repo,dir:c.dir,privateRepo:c.privateRepo,focus:c.focus,web:kind==='web',query:$('web').value.trim(),selfCode:kind==='code',custom:kind==='custom',rules:prefs.instructions,key:c.restricted?'':$('key').value.trim()}
  if(!c.items.length){
  $('thread').replaceChildren()
  if(['Nuevo chat','Nueva automejora'].includes(c.title))$('title').textContent=c.title=(c.repo?c.repo.split('/')[1]+' · ':'')+prompt.slice(0,58)
@@ -455,7 +460,8 @@ $('send').onclick=async()=>{
  j.live=showItem({role:'assistant'});end()
  let d,failed=false,error=''
  try{d=await api('run',args,j)}catch(e){failed=true;user.failed=true;d={answer:j.text?j.text+'\n\n**Respuesta parcial** · '+e.message:e.message}}
- const item={role:'assistant',content:d.answer,chatActions:!!d.chatActions,events:j.events,links:d.links,stats:j.stats,failed}
+ user.conversation=!!d.conversation
+ const item={role:'assistant',canDraft:!!d.canDraft,content:d.answer,chatActions:!!d.chatActions,events:j.events,links:d.links,stats:j.stats,failed}
  c.items.push(item)
  if(d.change||d.patch){c.restricted=true;if(d.patch)c.kind='code'}
  if(d.change||d.proposal||d.patch)proposals.set(c.id,d)
@@ -463,7 +469,7 @@ $('send').onclick=async()=>{
  j.saving=true;try{await save(c)}catch(e){error='No se pudo guardar el chat: '+e.message}
  finish(c,j,error)
  if(c===chat)$('prompt').focus()
- if(c===chat&&proposals.has(c.id)&&!$('settings').open)preview(d)
+ if(c===chat&&proposals.get(c.id)===d&&!$('settings').open)preview(d)
 }
 
 

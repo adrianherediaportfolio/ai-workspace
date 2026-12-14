@@ -1,6 +1,6 @@
-# AI Workspace v0.0.2
+# AI Workspace v0.0.3
 
-Asistente de programación para Windows con sesiones locales, lectura de GitHub y modelos Qwen mediante Ollama. La versión 0.0.2 incorpora controles de conversación compatibles con Electron.
+Asistente de programación para Windows con sesiones locales, lectura de GitHub y modelos Qwen mediante Ollama. Automejora permite conversar y preparar cambios en el mismo chat. Para pedir una propuesta explícitamente, escribe **/automejora** seguido del cambio.
 
 ## Migrar desde la versión portátil 2.x
 

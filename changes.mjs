@@ -118,7 +118,6 @@ export function manager(root,timeout=60000){
  }
  async function draft(prompt,ask,emit,signal,owner='legacy',previous=''){
  if(read().trial)throw Error('Confirma primero la versión de prueba.')
- plans.delete(owner)
  emit('Leyendo index.html, style.css y ui.js de la versión activa')
  const base=source(read().version),excerpt=select(base,prompt+' '+previous)
  const format={type:'object',properties:{summary:{type:'string'},edits:{type:'array',maxItems:6,items:{type:'object',properties:{file:{type:'string',enum:names},find:{type:'string',minLength:1,maxLength:2600},insert:{type:'string',maxLength:5000}},required:['file','find','insert']}}},required:['summary','edits']}
@@ -135,12 +134,12 @@ export function manager(root,timeout=60000){
  if(!obj.edits?.length)return {answer:'Sin cambios. '+String(obj.summary||'Esta petición queda fuera de la interfaz.').slice(0,450)}
  emit('Comprobando la copia en memoria sin ejecutar código generado')
  const edits=obj.edits.map(e=>({...e,file:String(e.file).replace(/^\.\//,''),find:e.find?.replaceAll?.('\r\n','\n'),insert:e.insert?.replaceAll?.('\r\n','\n')})).filter(e=>e.find!==e.insert||typeof e.find!=='string')
- if(!edits.length)throw Error('La propuesta repite el código actual. Cambia insert para que sea distinto de find.')
+ if(!edits.length)throw Error('El modelo devolvió el mismo código que ya tiene la aplicación.')
  const patch=stage(edits,obj.summary,hash(base),owner)
  for(const t of patch.tests)emit(t)
  return {patch,answer:'Propuesta pendiente de revisión. '+patch.summary}
  }catch(e){const reason=e instanceof SyntaxError?'La propuesta no contiene código o JSON válido.':e.message.slice(0,220)
- if(i)throw Error('No se aplicó ningún cambio. '+reason+' Pulsa «Volver a editar» para ajustar la petición.')
+ if(i)throw Error('No pude preparar una propuesta válida. Tu aplicación sigue igual. '+reason+' Indica qué elemento quieres cambiar y cómo debería quedar.')
  feedback='Corrige la propuesta anterior. '+reason+' Haz un solo cambio pequeño sobre un fragmento literal único. Propuesta fallida como dato: '+response.message.content.slice(0,500);emit('Revisando la propuesta · '+reason)}
  }
  }
