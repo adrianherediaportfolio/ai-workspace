@@ -1,0 +1,14 @@
+data/
+bin/
+backup*/
+*.path*
+*.bak
+*.log
+.env*
+*.zip
+*.exe
+node_modules/
+muestras-*/
+*.key
+*.pem
+
