@@ -55,13 +55,14 @@ export function archive(base){
  fs.mkdirSync(folder,{recursive:true})
  function dest(id){if(!/^[a-f0-9-]{36}$/.test(id))throw Error('Chat no válido');return path.join(folder,id+'.json')}
  return {
- list(){return fs.readdirSync(folder).filter(n=>/^[a-f0-9-]{36}\.json$/.test(n)).flatMap(n=>{try{const {title,id,time,kind}=JSON.parse(fs.readFileSync(path.join(folder,n)));return [{id,time,title,kind}]}catch{return []}}).sort((a,b)=>b.time-a.time)},
+ list(closed=false){return fs.readdirSync(folder).filter(n=>(closed?/^[a-f0-9-]{36}\.json\.archived$/:/^[a-f0-9-]{36}\.json$/).test(n)).flatMap(n=>{try{const {title,id,time,kind}=JSON.parse(fs.readFileSync(path.join(folder,n)));return [{id:n.slice(0,36),time,title,kind}]}catch{return []}}).sort((a,b)=>b.time-a.time)},
  read(id){return JSON.parse(fs.readFileSync(dest(id),'utf8'))},
  save({id,title,items,profile,size,repo,dir,privateRepo,focus,restricted,kind}){
  const row={id,title:String(title).slice(0,90),items,profile,size,repo,dir,privateRepo,focus,restricted,kind,time:Date.now()}
  writeJSON(dest(id),row);return {id}
  },
- remove(id){fs.renameSync(dest(id),dest(id)+'.archived');return {}}
+ restore(id){const file=dest(id);if(fs.existsSync(file))throw Error('Ya existe un chat activo con este identificador.');fs.renameSync(file+'.archived',file);return {}},
+ remove(id){if(fs.existsSync(dest(id)+'.archived'))throw Error('El chat ya está archivado.');fs.renameSync(dest(id),dest(id)+'.archived');return {}}
  }
 }
 export async function update(emit){

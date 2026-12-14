@@ -1,6 +1,6 @@
 import {jobs} from './jobs.mjs'
 import {manager} from './changes.mjs'
-import {intent,silenceReply} from './intent.mjs'
+import {intent,silenceReply,chatHelp} from './intent.mjs'
 import http from 'node:http'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -23,7 +23,7 @@ async function info(detail=false){
  const models=running?(await(await fetch(local+'/api/tags',{redirect:'error',signal:AbortSignal.timeout(6000)})).json()).models.map(m=>m.name):[]
  let gpu='GPU · consulta Ajustes'
  if(detail)try{gpu=cmd('nvidia-smi',['--query-gpu=name,memory.used,memory.total,utilization.gpu','--format=csv,noheader']).trim()}catch{}
- return {version:'0.0.1',desktop:!!process.connected,revision:versions.status(),models,running,gpu,gh:!!exe('gh'),rg:!!exe('rg')}
+ return {version:'0.0.2',desktop:!!process.connected,revision:versions.status(),models,running,gpu,gh:!!exe('gh'),rg:!!exe('rg')}
 }
 export async function execute(d,notify,signal,ask=run){
  const emit=text=>{signal.throwIfAborted();notify({text})}
@@ -34,6 +34,10 @@ export async function execute(d,notify,signal,ask=run){
  }
  if(!d.prompt?.trim())throw Error('Escribe una petición.')
  if(d.profile==='local'&&(d.repo||d.web))throw Error('Solo local no abre Internet. Cambia a Auto para usar fuentes web.')
+ if(!d.repo&&!d.dir&&!d.web&&!d.custom){
+  const help=chatHelp(d.prompt)
+  if(help){emit('Consultando controles de conversaciones');return help}
+ }
  const route=intent(d)
  if(!d.selfCode&&route==='quiet'){emit('Comprobando el modo de inicio de AI Workspace');return silenceReply()}
  if(d.selfCode||route==='code'){
@@ -156,6 +160,8 @@ export const server=http.createServer(async(req,res)=>{
  case '/list':return reply({list:chats().list(),prefs:preferences()})
  case '/open':return reply(chats().read(d.id))
  case '/save':return reply(chats().save(d))
+ case '/archived':return reply(chats().list(true))
+ case '/restore':return reply(chats().restore(d.id))
  case '/archive':return reply(chats().remove(d.id))
  case '/cancel':tasks.cancel(d.chatId);return reply({})
  case '/exit':if(tasks.size)throw Error('Hay una operación activa.');closeServer();return reply({})

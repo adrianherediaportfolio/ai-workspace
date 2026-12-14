@@ -12,5 +12,13 @@ export function intent(d){
  return ''
 }
 export function silenceReply(){
- return {answer:'AI Workspace 0.0.1 ya usa el arranque silencioso. Enviar mensajes no abre CMD ni inicia Ollama. Para arrancar la app sin consola usa el acceso «Abrir-sin-consola.vbs». Si otra ventana sigue apareciendo, comprueba su título. El modelo puede mantener la GPU ocupada durante diez minutos desde la última consulta.'}
+ return {answer:'AI Workspace 0.0.2 ya usa el arranque silencioso. Enviar mensajes no abre CMD ni inicia Ollama. Para arrancar la app sin consola usa el acceso «Abrir-sin-consola.vbs». Si otra ventana sigue apareciendo, comprueba su título. El modelo puede mantener la GPU ocupada durante diez minutos desde la última consulta.'}
 }
+
+export function chatHelp(prompt){
+ const s=String(prompt).normalize('NFD').replace(/\p{M}/gu,'').toLowerCase().trim()
+ if(!/\b(chats?|conversacion(?:es)?)\b/.test(s)||!/(renombr|cambiar (?:el )?nombre|cerrar|archiv|recuper|restaur)/.test(s))return
+ if(!/^(?:¿\s*)?(?:no se pued|se pued|como (?:se |puedo |hago para )?|donde |puedo |es posible |por que no pued)/.test(s)||/implement|anad|agrega|modifica|crea un|quiero que|arregla|corrige|elimin|borrar/.test(s))return
+ return {chatActions:true,answer:'Puedes gestionar cada conversación desde **⋯** en la barra lateral.\n\n- **Renombrar** te permite cambiar el título y guardarlo con Enter.\n- **Cerrar chat** lo quita de la lista sin borrar sus mensajes.\n- En **Archivados** puedes restaurarlo.\n\nTambién puedes usar el botón de abajo para este chat.'}
+}
+

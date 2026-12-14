@@ -30,7 +30,10 @@ function replace(base,changes){
  if(!Array.isArray(changes)||changes.length<1||changes.length>6)throw Error('Se requieren de uno a seis cambios concretos.')
  const output={...base},blocks=[]
  for(const {file,find,insert} of changes){
- if(!names.includes(file)||typeof find!=='string'||typeof insert!=='string'||!find.trim()||find.length>2600||insert.length>5000||find===insert)throw Error('Edición vacía o fuera de los archivos permitidos.')
+ if(!names.includes(file))throw Error('Solo se puede modificar index.html, style.css o ui.js.')
+ if(typeof find!=='string'||!find.trim()||typeof insert!=='string')throw Error('Falta el fragmento original o su reemplazo en '+file+'.')
+ if(find===insert)throw Error('El reemplazo en '+file+' es idéntico al original.')
+ if(find.length>2600||insert.length>5000)throw Error('El cambio en '+file+' es demasiado largo. Divide la edición.')
  if(/fetch\s*\(|XMLHttpRequest|sendBeacon|WebSocket|sessionStorage|localStorage|innerHTML|outerHTML|document\.cookie|eval\s*\(|new Function|import\s*\(|\bapi\s*\(|location\s*[.=]|https?:\/\/|\.src\s*=|\.href\s*=|window\.open|authorization|\/prefs|\/apply|\/self|\/exit/i.test(insert))throw Error('No cambies comunicaciones, permisos, sesión ni llamadas al servidor.')
  const src=output[file],pos=src.indexOf(find)
  if(pos<0||src.lastIndexOf(find)!==pos)throw Error('El fragmento no es único o no existe en '+file+'. Copia literalmente el fragmento original.')
@@ -43,7 +46,7 @@ function replace(base,changes){
 }
 function select(src,prompt){
  const text=prompt.toLowerCase(),tags=new Set(text.split(/[^a-z0-9áéíóú]+/).filter(t=>t.length>=4))
- const matches=[[/bot[oó]n|copi|respuesta|mensaje|bloque|markdown/,'showItem content article assistant role'],[/t[ií]tulo|historial|chat|conversaci|buscar/,'renderList title filter list chat nav'],[/contexto|modelo|token/,'meter size usage profile bar model'],[/color|tema|fondo|aspecto|letra/,'body root color font style'],[/actividad|progreso|tiempo/,'eventRow elapsed stage activity'],[/inicio|bienvenida|tarjeta/,'hero cards grid'],[/env[ií]|tecl|enter/,'send prompt onkeydown textarea'],[/panel|lateral/,'rail aside toggle nav']]
+ const matches=[[/renombr|archiv|cerrar|nombre de|gesti[oó]n de chats/,'editchat archivechat chatname nameform chatrow chatoptions closechat archived'],[/bot[oó]n|copi|respuesta|mensaje|bloque|markdown/,'showItem content article assistant role'],[/t[ií]tulo|historial|chat|conversaci|buscar/,'renderList title filter list chat nav'],[/contexto|modelo|token/,'meter size usage profile bar model'],[/color|tema|fondo|aspecto|letra/,'body root color font style'],[/actividad|progreso|tiempo/,'eventRow elapsed stage activity'],[/inicio|bienvenida|tarjeta/,'hero cards grid'],[/env[ií]|tecl|enter/,'send prompt onkeydown textarea'],[/panel|lateral/,'rail aside toggle nav']]
  for(const [re,keys] of matches)if(re.test(text))keys.toLowerCase().split(' ').forEach(k=>tags.add(k))
  const result=[]
  for(const file of names){
@@ -118,7 +121,7 @@ export function manager(root,timeout=60000){
  plans.delete(owner)
  emit('Leyendo index.html, style.css y ui.js de la versión activa')
  const base=source(read().version),excerpt=select(base,prompt+' '+previous)
- const format={type:'object',properties:{summary:{type:'string'},edits:{type:'array',items:{type:'object',properties:{file:{type:'string',enum:names},find:{type:'string'},insert:{type:'string'}},required:['file','find','insert']}}},required:['summary','edits']}
+ const format={type:'object',properties:{summary:{type:'string'},edits:{type:'array',maxItems:6,items:{type:'object',properties:{file:{type:'string',enum:names},find:{type:'string',minLength:1,maxLength:2600},insert:{type:'string',maxLength:5000}},required:['file','find','insert']}}},required:['summary','edits']}
  let feedback=''
  for(let i=0;i<2;i++){
  signal.throwIfAborted()
@@ -131,10 +134,14 @@ export function manager(root,timeout=60000){
  const obj=JSON.parse(response.message.content)
  if(!obj.edits?.length)return {answer:'Sin cambios. '+String(obj.summary||'Esta petición queda fuera de la interfaz.').slice(0,450)}
  emit('Comprobando la copia en memoria sin ejecutar código generado')
- const patch=stage(obj.edits,obj.summary,hash(base),owner)
+ const edits=obj.edits.map(e=>({...e,file:String(e.file).replace(/^\.\//,''),find:e.find?.replaceAll?.('\r\n','\n'),insert:e.insert?.replaceAll?.('\r\n','\n')})).filter(e=>e.find!==e.insert||typeof e.find!=='string')
+ if(!edits.length)throw Error('La propuesta repite el código actual. Cambia insert para que sea distinto de find.')
+ const patch=stage(edits,obj.summary,hash(base),owner)
  for(const t of patch.tests)emit(t)
  return {patch,answer:'Propuesta pendiente de revisión. '+patch.summary}
- }catch(e){if(i)throw Error('No se aplicó ningún cambio. '+e.message);feedback='La prueba falló: '+e.message.slice(0,220)+'. Devuelve el parche corregido.';emit(feedback)}
+ }catch(e){const reason=e instanceof SyntaxError?'La propuesta no contiene código o JSON válido.':e.message.slice(0,220)
+ if(i)throw Error('No se aplicó ningún cambio. '+reason+' Pulsa «Volver a editar» para ajustar la petición.')
+ feedback='Corrige la propuesta anterior. '+reason+' Haz un solo cambio pequeño sobre un fragmento literal único. Propuesta fallida como dato: '+response.message.content.slice(0,500);emit('Revisando la propuesta · '+reason)}
  }
  }
  return {status,rollback,stage,apply,confirm,recover,draft,file:name=>path.join(folder(read().version),name)}

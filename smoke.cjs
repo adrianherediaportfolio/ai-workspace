@@ -43,7 +43,7 @@ setImmediate(async()=>{
  await sent
  assert.equal(rows[0].items.at(-1).content,'texto')
  assert.equal(els.usage.textContent,'S · ≈ 4 tokens')
- els.new.onclick();await els.list.children.find(b=>b.textContent==='hola').onclick()
+ els.new.onclick();await els.list.children.map(row=>row.children[0]).find(b=>b.textContent==='hola').onclick()
  assert.equal(els.title.textContent,'hola')
  els.url.value='a/b';await els.load.onclick();assert(els.summary.textContent.includes('abcd'))
  els.improve.onclick();assert.equal(els.source.value,'code');els.source.value='custom';els.prompt.value='cambia el color';await els.send.onclick();assert(els.preview.open)

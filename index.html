@@ -1,11 +1,11 @@
 <!doctype html>
 <html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>AI Workspace · Estudio</title><link rel="stylesheet" href="/style.css">
-<body><aside id="rail"><header><b class="brand">◈</b><strong>AI Workspace</strong><small>v0.0.1</small></header>
+<body><aside id="rail"><header><b class="brand">◈</b><strong>AI Workspace</strong><small>v0.0.2</small></header>
 <button class="primary" id="new">＋　Nuevo chat</button>
 <button id="newCode">✧　Nueva automejora</button><input id="filter" type="search" placeholder="Buscar conversaciones" aria-label="Buscar conversaciones">
 <div class="cap" id="count">CONVERSACIONES</div><nav id="list"></nav>
-<div class="foot"><button id="manage">⚙　Ajustes y actualizaciones</button><button id="exit">⏻　Cerrar servidor</button></div></aside>
-<main><header><button id="toggle" aria-label="Mostrar u ocultar chats">☰</button><strong id="title">Nuevo chat</strong><button id="rename" title="Renombrar chat">✎</button><button id="archive">Archivar</button><span class="space"></span><small id="status">Conectando…</small></header>
+<div class="foot"><button id="archived">▤　Archivados</button><button id="manage">⚙　Ajustes y actualizaciones</button><button id="exit">⏻　Cerrar servidor</button></div></aside>
+<main><header><button id="toggle" aria-label="Mostrar u ocultar chats">☰</button><strong id="title">Nuevo chat</strong><button id="rename" title="Renombrar chat">Renombrar</button><button id="archive" title="Cerrar y guardar en Archivados">Cerrar chat</button><span class="space"></span><small id="status">Conectando…</small></header>
 <div id="scroll"><div id="thread"></div></div>
 <section id="bottom"><div class="row" id="pendingRow" hidden><strong>Cambio pendiente</strong><span class="space"></span><button id="reviewPending">Revisar propuesta</button></div>
 <div id="activity" hidden><div class="row"><i></i><strong id="stage">Preparando</strong><span class="space"></span><small id="elapsed"></small><button id="stop">Detener</button></div><div id="events"></div></div>
@@ -22,6 +22,12 @@
 <textarea id="prompt" rows="3" placeholder="¿En qué trabajamos hoy?" aria-label="Mensaje"></textarea>
 <div class="row"><button id="improve">✧　Automejora</button><span class="space"></span><small>Enter envía · Mayús + Enter añade una línea</small><button class="primary" id="send">Enviar ↑</button></div></div><div id="notice" role="status"></div>
 </section></main>
+<dialog id="chatOptions"><form id="nameForm"><h2>Renombrar chat</h2>
+<label>Nombre<input id="chatName" maxlength="90" required autocomplete="off"></label>
+<p id="chatError" role="alert"></p>
+<div class="row"><button id="closeChat" type="button">Cerrar y archivar</button><span class="space"></span><button type="button" id="cancelName">Cancelar</button><button type="submit" class="primary">Guardar</button></div></form></dialog>
+<dialog id="closedChats"><form method="dialog"><button class="close">Cerrar</button></form><h2>Chats archivados</h2><div id="closedList"></div></dialog>
+
 <dialog id="settings"><form method="dialog"><button class="close">Cerrar</button></form><h2>Tu espacio</h2><pre id="diagnostic"></pre><button id="restart">Iniciar Ollama</button><p>Inicio silencioso · el chat no arranca procesos de consola para generar respuestas. Si Ollama se detiene, inícialo aquí.</p>
 <h3>Modelo automático</h3><p>Auto prioriza Qwen 9B y conserva 4B como respaldo. Con clave, las tareas complejas de chat prueban antes OpenRouter Free. Ahorro prioriza 4B. Potencia activa razonamiento local y da más espacio a la respuesta. Con clave prioriza OpenRouter en chats permitidos. Puede tardar más. S, M, L y XL indican cuánto ha crecido la conversación. El contexto se ajusta automáticamente.</p>
 <label>OpenRouter Free · opcional <input id="key" type="password" autocomplete="off" placeholder="Solo durante esta sesión"></label>

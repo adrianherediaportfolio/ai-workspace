@@ -81,3 +81,11 @@ test('cambio no compatible y cancelación no modifican archivos',async t=>{
  await assert.rejects(m.draft('cancelar',async()=>{},()=>{},AbortSignal.abort()))
  assert(!m.status().trial)
 })
+test('automejora admite rutas relativas y descarta ediciones redundantes sin aplicar el cambio automáticamente',async t=>{
+ const {m}=init(t)
+ const edits=[{...css,insert:css.find},{...css,file:'./style.css'}]
+ const res=await m.draft('Aumenta la letra',async()=>({message:{content:JSON.stringify({edits,summary:'Letra mayor'})}}),()=>{},new AbortController().signal)
+ assert.equal(res.patch.blocks.length,1)
+ assert.equal(res.patch.blocks[0].file,'style.css')
+ assert.equal(m.status().version,'base')
+})

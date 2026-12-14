@@ -167,7 +167,10 @@ function renderList(){
  const c=sessions.get(row.id)||await api('open',{id:row.id})
  if(seq===switching){remember();render(c)}
  }
- $('list').append(b)
+ const line=node('div','','chatRow'),options=node('button','⋯','chatActions')
+ options.title='Renombrar o cerrar · '+row.title;options.disabled=!!j
+ options.onclick=()=>editChat(row.id)
+ line.append(b,options);$('list').append(line)
  }
 }
 function render(c){
@@ -211,6 +214,12 @@ function showItem(item){
  if(!/^https:\/\//i.test(x.url))continue
  const link=node('a','↗ '+x.title);link.href=x.url;link.target='_blank';link.rel='noopener noreferrer';a.append(link)
  }
+ if(item.chatActions){const action=node('button','Renombrar o cerrar este chat');action.onclick=()=>editChat(chat.id);a.append(action)}
+ if(item.failed&&item.role==='assistant'){
+  const retry=node('button','Volver a editar')
+  retry.onclick=()=>{const prev=chat.items[chat.items.indexOf(item)-1];if(!prev||prev.role!=='user')return;if($('prompt').value.trim())return notice('Guarda primero el borrador actual.');$('prompt').value=prev.content;remember();$('prompt').focus()}
+  a.append(retry)
+ }
  if(item.events?.length){
  const box=node('details');box.append(node('summary','Actividad · '+item.events.length+' eventos'),node('pre',item.events.join('\n')));a.append(box)
  }
@@ -245,8 +254,67 @@ $('toggle').onclick=()=>$('rail').hidden=!$('rail').hidden
 $('filter').oninput=renderList
 $('source').onchange=()=>{source($('source').value);if(!chat.items.length){$('thread').replaceChildren();hero()}renderList()}
 $('profile').onchange=$('key').oninput=()=>source($('source').value)
-$('rename').onclick=async()=>{const title=window.prompt('Nombre del chat',chat.title)?.trim();if(title){$('title').textContent=chat.title=title.slice(0,90);await save()}}
- $('archive').onclick=async()=>{const c=chat;if(jobs.has(c.id))return;if(chats.some(x=>x.id===c.id))await api('archive',{id:c.id});chats=chats.filter(x=>x.id!==c.id);for(const map of [sessions,drafts,proposals,unread,notes])map.delete(c.id);if(chat===c)render();else renderList()}
+let editingChat
+async function editChat(id){
+ if(jobs.has(id))return
+ const target=sessions.get(id)||await api('open',{id})
+ if(jobs.has(id)||$('chatOptions').open)return
+ editingChat=target
+ $('chatName').value=target.title
+ $('chatError').textContent=''
+ $('chatOptions').showModal()
+ $('chatName').focus();$('chatName').select?.()
+}
+async function archiveChat(c){
+ if(jobs.has(c.id))return
+ const draft=chat===c?$('prompt').value:drafts.get(c.id)?.prompt
+ if((draft||proposals.has(c.id))&&!confirm('Al cerrar perderás el borrador o la propuesta pendiente. ¿Continuar?'))return
+ if(chats.some(x=>x.id===c.id))await api('archive',{id:c.id})
+ chats=chats.filter(x=>x.id!==c.id)
+ for(const map of [sessions,drafts,proposals,unread,notes])map.delete(c.id)
+ if($('chatOptions').open)$('chatOptions').close()
+ ++switching
+ if(chat===c)render();else renderList()
+ notice(c.items.length?'Chat cerrado. Puedes recuperarlo en Archivados.':'Chat cerrado.')
+}
+$('rename').onclick=()=>editChat(chat.id)
+$('archive').onclick=()=>archiveChat(chat)
+$('closeChat').onclick=()=>archiveChat(editingChat)
+$('cancelName').onclick=()=>$('chatOptions').close()
+$('nameForm').onsubmit=async e=>{
+ e.preventDefault()
+ const c=editingChat,title=$('chatName').value.trim().slice(0,90)
+ if(!title)return $('chatError').textContent='Escribe un nombre.'
+ if(jobs.has(c.id))return
+ const old=c.title
+ try{
+  c.title=title
+  await save(c)
+  if(chat===c)$('title').textContent=title
+  $('chatOptions').close()
+ }catch(err){c.title=old;$('chatError').textContent=err.message}
+}
+$('archived').onclick=async()=>{
+ const rows=await api('archived')
+ $('closedList').replaceChildren()
+ if(!rows.length)$('closedList').append(node('p','No hay chats archivados.'))
+ for(const row of rows){
+  const line=node('div','','row'),restore=node('button','Restaurar')
+  line.append(node('span',row.title,'space'),restore)
+  restore.onclick=async()=>{
+   restore.disabled=true
+   try{
+    await api('restore',{id:row.id})
+    chats=(await api('list')).list
+    const c=await api('open',{id:row.id})
+    ++switching;remember();$('filter').value='';render(c);$('closedChats').close()
+   }catch(e){line.append(node('small',e.message));restore.disabled=false}
+  }
+  $('closedList').append(line)
+ }
+ $('closedChats').showModal()
+}
+
 $('exit').onclick=async()=>{await api('exit');sessionStorage.removeItem('aw');document.body.textContent='Servidor cerrado. Abre AI Workspace desde el escritorio.'}
 $('improve').onclick=()=>{source('code');if(!chat.items.length){$('thread').replaceChildren();hero()}renderList();$('prompt').focus()}
 $('manage').onclick=()=>{$('settings').showModal();diagnose(true)}
@@ -386,14 +454,15 @@ $('send').onclick=async()=>{
  const j=begin(c,'turn')
  j.live=showItem({role:'assistant'});end()
  let d,failed=false,error=''
- try{d=await api('run',args,j)}catch(e){failed=true;user.failed=true;d={answer:j.text?j.text+'\n\n**Respuesta parcial** · '+e.message:e.message};const draft=drafts.get(c.id)||{};draft.prompt=prompt;drafts.set(c.id,draft);if(chat===c)$('prompt').value=prompt}
- const item={role:'assistant',content:d.answer,events:j.events,links:d.links,stats:j.stats,failed}
+ try{d=await api('run',args,j)}catch(e){failed=true;user.failed=true;d={answer:j.text?j.text+'\n\n**Respuesta parcial** · '+e.message:e.message}}
+ const item={role:'assistant',content:d.answer,chatActions:!!d.chatActions,events:j.events,links:d.links,stats:j.stats,failed}
  c.items.push(item)
  if(d.change||d.patch){c.restricted=true;if(d.patch)c.kind='code'}
  if(d.change||d.proposal||d.patch)proposals.set(c.id,d)
  if(chat===c){j.live.parentNode.remove();j.live=null;showItem(item);source(c.kind);end()}
  j.saving=true;try{await save(c)}catch(e){error='No se pudo guardar el chat: '+e.message}
  finish(c,j,error)
+ if(c===chat)$('prompt').focus()
  if(c===chat&&proposals.has(c.id)&&!$('settings').open)preview(d)
 }
 

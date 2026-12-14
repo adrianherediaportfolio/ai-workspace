@@ -46,6 +46,8 @@ test('historial tras reapertura, sin claves, archivo y confinamiento',()=>{
  assert(!JSON.stringify(s.read(id)).includes('fake-secret'))
  assert.equal(s.list()[0].title,'Chat con á');assert.throws(()=>s.read('../app'))
  s.remove(id);assert.equal(s.list().length,0)
+ assert.equal(s.list(true)[0].title,'Chat con á');assert.throws(()=>s.restore('../app'))
+ s.restore(id);assert.equal(s.list(true).length,0);assert.equal(s.read(id).items[0].content,'hola')
  }finally{fs.rmSync(temp,{recursive:true})}
 })
 test('personalización limitada, sin ejecutar código generado',async()=>{

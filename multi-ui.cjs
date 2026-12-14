@@ -49,7 +49,7 @@ ctx.fetch=async (url,opt)=>{
 }
 vm.runInNewContext(fs.readFileSync('ui.js','utf8'),ctx)
 const turn=()=>new Promise(r=>setImmediate(r))
-const select=title=>els.list.children.find(n=>n.textContent===title).onclick()
+const select=title=>els.list.children.map(row=>row.children[0]).find(n=>n.textContent===title).onclick()
 setImmediate(async()=>{
  els.prompt.value='Hola A'
  const a=els.send.onclick()
@@ -73,11 +73,17 @@ setImmediate(async()=>{
  await select('Hola A')
  await els.stop.onclick();await a
  assert(rows2.get(sent[0].chatId).items.at(-1).failed)
+ assert.equal(els.prompt.value,'')
+ await els.rename.onclick();assert(els.chatOptions.open);els.chatName.value='Pruebas A'
+ await els.nameForm.onsubmit({preventDefault(){}});assert.equal(els.title.textContent,'Pruebas A');assert.equal(rows2.get(sent[0].chatId).title,'Pruebas A')
  assert.equal(rows2.get(sent[1].chatId).items.at(-1).content,'Cambios B')
  await select('Copiar B')
  assert.equal(els.prompt.value,'borrador')
  assert.equal(els.source.value,'code')
  assert.equal(els.activity.hidden,true)
  assert.equal(els.send.disabled,false)
+ await select('Pruebas A');assert.equal(els.prompt.value,'')
+ const retry=els.thread.children.at(-1).children.find(x=>x.textContent==='Volver a editar');assert(retry);retry.onclick();assert.equal(els.prompt.value,'Hola A')
+ els.prompt.value='Error de automejora';const failed=els.send.onclick();await turn();await select('Copiar B');pending2.get(sent.at(-1).chatId)({error:'Edición inválida'});await failed;assert.equal(els.prompt.value,'borrador');await select('Pruebas A');assert.equal(els.prompt.value,'')
  console.log('Interfaz OK · dos chats solapados, cambio de chat, borrador, cancelación y revisión de propuesta en segundo plano')
 })

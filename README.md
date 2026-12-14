@@ -1,6 +1,6 @@
-# AI Workspace v0.0.1
+# AI Workspace v0.0.2
 
-Asistente de programación para Windows con sesiones locales, lectura de GitHub y modelos Qwen mediante Ollama. Esta es la primera versión pública. Sustituye la numeración de los prototipos portátiles 2.x.
+Asistente de programación para Windows con sesiones locales, lectura de GitHub y modelos Qwen mediante Ollama. La versión 0.0.2 incorpora controles de conversación compatibles con Electron.
 
 ## Migrar desde la versión portátil 2.x
 
@@ -28,6 +28,8 @@ ollama pull qwen3.5:4b-q4_K_M
 - La PR se crea como borrador en una rama nueva. Para incorporarla, revísala en GitHub, márcala como lista y fusiónala manualmente. El programa nunca la fusiona. Después vuelve a actualizar desde main.
 
 ## Uso
+
+- Abre **⋯** junto a un chat para renombrarlo o cerrarlo. También puedes usar los controles de la cabecera. Recupera los chats cerrados en **Archivados**. Si falla un envío, **Volver a editar** recupera el mensaje sin reemplazar un borrador existente.
 
 - **Enter** envía. **Mayús + Enter** crea otra línea. Puedes mantener cuatro tareas en curso, con una generación local cada vez para limitar el uso de memoria. Mantén la pestaña abierta mientras trabajas.
 - **Auto** usa Qwen 9B con 4B de respaldo. **Potencia** habilita razonamiento local y una salida mayor. En chats con una clave opcional de OpenRouter, Potencia prioriza la nube y Auto lo hace ante tareas complejas. GitHub, Internet, carpetas y automejora procesan el contenido con IA local. NVIDIA NIM no está integrado.

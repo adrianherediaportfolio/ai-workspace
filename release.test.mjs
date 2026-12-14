@@ -2,6 +2,18 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {router,big} from './router.mjs'
 import {inspector} from './public.mjs'
+import {execute} from './app.mjs'
+import {chatHelp} from './intent.mjs'
+test('la pregunta sobre cerrar y renombrar muestra acciones sin generar un parche',async()=>{
+ for(const selfCode of [true,false]){
+  const result=await execute({prompt:'No se pueden cerrar ni renombrar los chats?',profile:'auto',selfCode},()=>{},new AbortController().signal,assert.fail)
+  assert.equal(result.chatActions,true)
+  assert.match(result.answer,/Archivados/)
+  assert(!result.patch)
+ }
+ assert.equal(chatHelp('Añade un botón para cerrar los chats con un doble clic'),undefined)
+ assert.equal(chatHelp('¿Cómo puedo implementar un botón para renombrar chats?'),undefined)
+})
 const messages=[{role:'system',content:'ES'},{role:'user',content:'Analiza a fondo'}]
 function reply(content,done_reason='length'){
  return new Response(JSON.stringify({done:true,message:{content},eval_count:1600,done_reason})+'\n',{headers:{'content-type':'application/x-ndjson'}})
