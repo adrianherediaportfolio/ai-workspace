@@ -1,4 +1,4 @@
-# AI Workspace v0.0.6
+# AI Workspace v0.0.7
 
 Asistente de programación para Windows con sesiones locales, lectura de GitHub y modelos Qwen mediante Ollama. Automejora permite conversar y preparar cambios en el mismo chat. Para pedir una propuesta explícitamente, escribe **/automejora** seguido del cambio.
 
@@ -37,26 +37,30 @@ ollama pull qwen3.5:4b-q4_K_M
 - **Internet** consulta fuentes públicas o una URL. Las búsquedas y rutas se envían a los servicios consultados. Evita información confidencial.
 - **Automejora** permite pedir cambios en la interfaz HTML, CSS y JavaScript. Revisa el código antes de probarlo. Los controles automáticos no garantizan la seguridad del código generado. Confirma la prueba antes de 60 segundos o vuelve a la interfaz anterior. También puedes usar **Restaurar-interfaz.cmd**.
 
-## Proveedores opcionales en la versión 0.0.6
+## Proveedores opcionales en la versión 0.0.7
 
 La instalación funciona sin claves. Para configurar una cuenta, abre **Ajustes y actualizaciones → Modelos y proveedores**, pulsa **Obtener clave**, comprueba el plan gratuito y conecta la clave en su tarjeta. Usa **Probar** para verificar una respuesta real con un mensaje breve. Se consume cuota. Al cerrar el servidor se limpia la memoria de sesión. El archivo privado de NVIDIA permanece en tu equipo. No las pegues en el chat.
 
 | Orden | Proveedor | Modelos permitidos |
 | --- | --- | --- |
-| 1 | [OpenRouter](https://openrouter.ai/keys) | z-ai/glm-5.3:free y openrouter/free |
+| 1 | [NVIDIA NIM](https://build.nvidia.com/settings/api-keys) | nvidia/nemotron-3.5-super-vl-120b-a12b y Nemotron 3 Super si está disponible |
 | 2 | [Google AI Studio](https://aistudio.google.com/apikey) | gemini-3.8-flash y gemini-3.1-flash-lite |
-| 3 | [NVIDIA NIM](https://build.nvidia.com/settings/api-keys) | nvidia/nemotron-3.5-super-vl-120b-a12b y Nemotron 3 Super si está disponible |
+| 3 | [OpenRouter](https://openrouter.ai/keys) | z-ai/glm-5.3:free y openrouter/free |
 | 4 | [Groq](https://console.groq.com/keys) | openai/gpt-oss-120b y openai/gpt-oss-20b |
 
-Para NVIDIA, desconecta la cuenta anterior y revoca cualquier clave expuesta. En la edición de escritorio usa **Abrir archivo privado**. Se crea %USERPROFILE%\.config\nvidia\agent.env con permisos para tu usuario si aún no existe. Escribe la nueva clave entre las comillas de la única entrada NVIDIA_API_KEY. Guarda y cierra el editor. Confirma el plan gratuito y pulsa **Cargar clave local**. Con la casilla de carga automática, la edición de escritorio volverá a leer el archivo al arrancar. Se guarda únicamente esa preferencia en data. Desconectar la desactiva. Esta acción no realiza consultas. Pulsa **Probar** para consultar el catálogo y verificar una respuesta real. Si no se puede consultar el catálogo se prueba el modelo principal directamente. Un error 410 retira el modelo de la rotación actual. Desconectar limpia la memoria, no revoca la clave.
+Para NVIDIA, desconecta la cuenta anterior y revoca cualquier clave expuesta. En la edición de escritorio usa **Abrir archivo privado**. Se crea %USERPROFILE%\.config\nvidia\agent.env con permisos para tu usuario si aún no existe. Escribe la nueva clave entre las comillas de la única entrada NVIDIA_API_KEY. Guarda y cierra el editor. Confirma el plan gratuito y pulsa **Cargar clave local**. Con la casilla de carga automática, la edición de escritorio volverá a leer el archivo al arrancar. Se guarda únicamente esa preferencia en data. Desconectar la desactiva. Se envía un saludo de comprobación al conectar y al arrancar con la cuenta cargada. También puedes pulsar **Probar** para consultar el catálogo y verificar una respuesta real. Si no se puede consultar el catálogo se prueba el modelo principal directamente. Un error 410 retira el modelo de la rotación actual. Desconectar limpia la memoria, no revoca la clave.
 
 Google usa la API nativa de Gemini. Si el primer modelo no está disponible, se intenta Flash-Lite en determinados fallos, como HTTP 404 o 503 sin espera obligatoria. El contador indica cuándo puedes repetir la prueba. Las claves de Google solo duran una sesión.
 
 OpenRouter recibe un precio máximo de cero por solicitud y por tokens de entrada y salida. En los demás proveedores, el acceso gratuito depende de la cuenta y de la disponibilidad del modelo. **Utiliza solo cuentas o proyectos sin facturación habilitada**. La aplicación no puede verificar el plan mediante una clave ni impedir cargos si conectas una cuenta de pago. Si una respuesta informa de un coste positivo, se desconecta esa cuenta. Este control es posterior a la petición.
 
-- Marca **Nube** junto al modelo en el chat y la fuente que quieras autorizar. La autorización se reinicia al recargar la interfaz. Cambiar de proveedor puede compartir la misma petición con varias cuentas durante el relevo. Desconecta las que no quieras usar. Para limitarte a un proveedor, conecta solo ese.
-- Cada turno con GitHub, carpeta local, Internet o Automejora necesita además una confirmación de escritorio. Puede incluir código privado, comentarios, resultados de herramientas y propuestas. El historial que se comparte se limita a mensajes marcados en el mismo contexto. Separa los proyectos confidenciales y evita compartir secretos. Consultar GitHub o Internet implica conexiones externas aunque se use inferencia local.
-- **Auto** da prioridad a Qwen 4B para peticiones breves y a 9B para las intermedias. En análisis, programación compleja y Automejora utiliza los proveedores autorizados por orden. **Potencia** prioriza la nube autorizada y permite razonamiento local. **Ahorro**, **Solo local** y los modelos elegidos explícitamente se procesan con Ollama. Los saludos de Automejora se resuelven en la aplicación.
+- Puedes usar el selector o escribir «cambia a NVIDIA», «usa Gemini», «usa Qwen 9B», «vuelve a Auto» o «/modelo». El enrutador cambia de perfil en el chat actual y la orden no se envía al proveedor.
+- **Nube** pide permiso por chat, fuente y perfil. Si eliges Google, Groq u OpenRouter y falla el proveedor, se intenta con NVIDIA si está configurado y luego con Ollama. Si eliges NVIDIA, el respaldo es directamente local.
+- **Recordar permiso de NVIDIA** requiere confirmación nativa una vez. Para Chat y Automejora en todos los chats con Auto, Potencia o NVIDIA, solo autoriza a NVIDIA y deja Ollama como respaldo. Desactívalo en Ajustes o desconecta NVIDIA. La carga de la clave al abrir es independiente.
+- Cada turno en nube con GitHub, carpeta local, Internet o Automejora sin permiso recordado necesita además una confirmación de escritorio. Puede incluir código privado, comentarios, resultados de herramientas y propuestas. El historial que se comparte se limita a mensajes marcados en el mismo contexto. Separa los proyectos confidenciales y evita compartir secretos. Consultar GitHub o Internet implica conexiones externas aunque se use inferencia local.
+- **Auto** usa el orden de la tabla para todas las consultas autorizadas, incluso las breves. Es una preferencia fija, no una medición de rendimiento. Potencia permite razonamiento local. Ahorro prioriza 4B en tareas breves.
+- La cabecera muestra los modelos activos y fallos. Pulsa para ver el diagnóstico. Al abrir la edición de escritorio se prueba cada proveedor configurado y los modelos locales compatibles, y se consulta el catálogo público de Ollama. Las pruebas no incluyen tus documentos ni el historial y pueden consumir cuota y memoria.
+- **Buscar versiones de Qwen** comprueba etiquetas de 4B, 9B y 27B de familias posteriores a 3.5. La detección depende del catálogo web de Ollama. Las descargas necesitan confirmación. Se mantienen los modelos anteriores. Los de 27B necesitan bastante RAM y pueden ser lentos en equipos con 8 GB de VRAM. Selecciona Qwen 9B si lo prefieres.
 - Ante un fallo de proveedor o una cuota agotada se intenta otra opción y finalmente Ollama. En Ajustes puedes consultar actividad de sesión, tokens informados, peticiones, cuota comunicada y segundos hasta el siguiente intento. Las pausas son estimaciones cuando no existe Retry-After. Una tarea puede consumir varias peticiones. El nombre del modelo y los eventos se muestran en el chat.
 - Puedes descargar Qwen 2.5 Coder 7B desde Ajustes. Se añade al selector cuando Ollama confirma la instalación. Es opcional y requiere conexión a Internet y varios GB de espacio.
 

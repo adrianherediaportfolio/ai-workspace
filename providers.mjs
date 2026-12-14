@@ -1,6 +1,6 @@
 import {googleRequest,googleResponse,googleFailure,networkFailure} from './gemini.mjs'
 import {nemotron,discover,localKey} from './nvidia.mjs'
-import {compact,local,coder} from './router.mjs'
+import {compact,local,coder,newer} from './router.mjs'
 
 // Provider addresses, prices and model IDs are never supplied by a chat or by a model.
 const catalog=[
@@ -9,8 +9,12 @@ const catalog=[
  ['nvidia','NVIDIA NIM','https://integrate.api.nvidia.com/v1/chat/completions','https://build.nvidia.com/settings/api-keys',[nemotron]],
  ['groq','Groq','https://api.groq.com/openai/v1/chat/completions','https://console.groq.com/keys',['openai/gpt-oss-120b','openai/gpt-oss-20b']]
 ]
+export function targets(d){
+ if(['auto','power'].includes(d.profile))return d.nvidiaOnly?['nvidia']:['nvidia','gemini','openrouter','groq']
+ return catalog.some(([id])=>id===d.profile)?[...new Set([d.profile,'nvidia'])]:[]
+}
 export function scopeFor(d){
- if(!['auto','power'].includes(d.profile)||d.action||d.custom)return ''
+ if(!targets(d).length||d.action||d.custom)return ''
  if(d.selfCode)return 'code'
  if(d.dir)return 'folder'
  if(d.repo)return d.privateRepo?'private':'github'
@@ -35,9 +39,10 @@ function messagesFor(messages,format,google=false){
 function normalize(data,tools,format){
  const choice=data.choices?.[0],m=choice?.message
  if(!m||data.error||!['stop','tool_calls'].includes(choice.finish_reason))throw Error()
- const text=typeof m.content==='string'?m.content.trim():''
+ let text=typeof m.content==='string'?m.content.trim():''
  if(format){
-  const obj=JSON.parse(text)
+  const obj=JSON.parse(text.replace(/^\x60{3}(?:json)?\s*/i,'').replace(/\s*\x60{3}$/,''))
+  text=JSON.stringify(obj)
   if(!Array.isArray(obj.edits)||obj.edits.length&&obj.edits.every(e=>!e.find||e.find===e.insert)||typeof obj.summary!=='string')throw Error()
  }
  const calls=(m.tool_calls||[]).map((t,i)=>{
@@ -108,7 +113,7 @@ export function providers(send=fetch,now=Date.now,loadKey=localKey,remember=()=>
    const status=r?.status
    const delay=retryTime(r?.headers.get('retry-after'),now())||retryTime(problem?.retry,now())||(status===429?retryTime(r.headers.get('x-ratelimit-reset-requests'),now()):0)
    const auth=[401,402,403].includes(status)
-   p.status=problem?.status?problem.status:status===410?'HTTP 410 · modelo retirado. Pulsa Probar para actualizar el catálogo':status===404?'HTTP 404 · modelo no disponible':auth?'Revisa la clave o el plan':status===429?'Cuota temporal agotada':r?.ok?'Respuesta incompleta o inválida':status?'HTTP '+status:networkFailure(err)
+   p.status=problem?.status?problem.status:status===410?'HTTP 410 · modelo retirado. Pulsa Probar para actualizar el catálogo':status===404?'HTTP 404 · modelo no disponible':status===401?'HTTP 401 · clave rechazada, caducada o revocada':auth?'HTTP '+status+' · revisa permisos y plan':status>=500?'HTTP '+status+' · servicio no disponible temporalmente':status===429?'Cuota temporal agotada':r?.ok?'Respuesta incompleta o inválida':status?'HTTP '+status:networkFailure(err)
    if(status===410&&p.id==='nvidia')p.models=p.models.filter(m=>m!==model)
    if(google&&status===400)p.until=now()+15000
    if(auth||status===429||!r||status>=500&&!(google&&status===503&&model===p.models[0])||delay)p.until=now()+(delay||(auth?300000:status===429?60000:15000))
@@ -117,8 +122,10 @@ export function providers(send=fetch,now=Date.now,loadKey=localKey,remember=()=>
   }
  }
  async function remote(opts,only=''){
-  for(const p of entries){
-   if(!p.key||only&&only!==p.id)continue
+  const order=Array.isArray(only)?only:only?[only]:entries.map(x=>x.id)
+  for(const id of order){
+   const p=entries.find(x=>x.id===id)
+   if(!p?.key)continue
    const generation=p.controller
    if(p.until>now()){opts.notify?.({text:p.name+' en pausa · '+Math.ceil((p.until-now())/1000)+' s'});continue}
    if(p.id==='nvidia'&&(opts.test||!p.models.length)){
@@ -152,18 +159,16 @@ export function providers(send=fetch,now=Date.now,loadKey=localKey,remember=()=>
  return {configure,list,test,remote,restoreNvidia}
 }
 export function localMode(d,complex){
- if(d.profile==='auto'&&d.selfCode)return 'local'
- if(d.profile==='auto'&&!complex&&d.prompt.length<=100&&!d.selfCode)return 'save'
- return d.profile
+ return targets(d).length?(d.profile==='power'?'power':'local'):d.profile
 }
 export function dispatch(pool,d,ask,notify,signal,complex){
  const scope=scopeFor(d)
  const enabled=!!scope&&scope===d.share&&pool.list().some(p=>p.configured)
- const cloudFirst=enabled&&(complex||d.profile==='power'||scope!=='chat')
+ const cloudFirst=enabled
  return async opts=>{
   const options={...opts,notify,signal,complex,key:null,mode:localMode(d,complex)}
   if(cloudFirst){
-   const response=await pool.remote(options)
+   const response=await pool.remote(options,targets(d))
    if(response)return response
    notify({text:'Sin respuesta válida de la nube · pasando a Ollama'})
   }
@@ -171,16 +176,17 @@ export function dispatch(pool,d,ask,notify,signal,complex){
  }
 }
 
-export async function installCoder(notify,signal,send=fetch){
- const r=await send(local+'/api/pull',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({model:coder,stream:true}),redirect:'error',signal:AbortSignal.any([signal,AbortSignal.timeout(1800000)])})
- if(!r.ok)throw Error('Ollama no pudo descargar Qwen Coder.')
+export async function installCoder(notify,signal,send=fetch,model=coder){
+ if(model!==coder&&!newer(model))throw Error('Modelo no permitido')
+ const r=await send(local+'/api/pull',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({model,stream:true}),redirect:'error',signal:AbortSignal.any([signal,AbortSignal.timeout(1800000)])})
+ if(!r.ok)throw Error('Ollama no pudo descargar el modelo.')
  let buf='',last='',done=false
  function progress(line){
   if(!line.trim())return
   const p=JSON.parse(line)
   if(p.error)throw Error('Descarga interrumpida. Comprueba Internet y el espacio disponible.')
   done=p.status==='success'
-  const text=p.total?'Descargando capa · '+Math.floor(100*(p.completed||0)/p.total)+' %':p.status==='verifying sha256 digest'?'Comprobando descarga':'Preparando Qwen Coder 7B'
+  const text=p.total?'Descargando capa · '+Math.floor(100*(p.completed||0)/p.total)+' %':p.status==='verifying sha256 digest'?'Comprobando descarga':'Preparando '+model
   if(text!==last){last=text;notify({text})}
  }
  for await(const chunk of r.body.pipeThrough(new TextDecoderStream())){
@@ -189,6 +195,6 @@ export async function installCoder(notify,signal,send=fetch){
  }
  progress(buf)
  if(!done)throw Error('Ollama no confirmó la descarga.')
- return {answer:'Qwen Coder 7B está disponible en el selector de modelos.'}
+ return {answer:(model===coder?'Qwen Coder 7B':model)+' está disponible en el selector de modelos.'}
 }
 

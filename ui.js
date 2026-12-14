@@ -35,7 +35,7 @@ function meter(){
  $('bar').max=8192;$('bar').value=Math.min(total,8192)
  $('usage').textContent=level+' · '+(total?'≈ ':'')+total.toLocaleString('es-ES')+' tokens'+(level==='XL'?' · Conviene abrir otro chat':'')
  $('usage').title='Estimación del texto de la sesión. S < 2048 · M < 4096 · L < 8192 · XL desde 8192.'+(stats.used!=null?' Última consulta al modelo: '+stats.used+' de entrada y '+stats.output+' de salida.':'')
- $('model').textContent=(stats.model||'Ollama')+(stats.rate?' · '+stats.rate+' tok/s':'')
+ $('model').textContent=(chat?.kind==='code'?'Automejora · ':'')+(stats.model||'Sin consultas')+(stats.rate?' · '+stats.rate+' tok/s':'')
 }
 function inline(el,text){
  const re=/(\x60[^\x60]+\x60|\*\*[^*]+\*\*|\[[^\]]+\]\(https:\/\/[^\s)]+\))/g
@@ -236,7 +236,7 @@ function source(value){
  $('prompt').placeholder=value==='code'?'Describe el cambio que quieres en AI Workspace…':'¿En qué trabajamos hoy?'
  $('improve').textContent=value==='code'?'✧ Automejora activa':'✧ Automejora'
  for(const id of ['github','folder','web'])$(id).hidden=value!==id
- $('hint').textContent=({chat:'',folder:'Los cambios requieren aprobación. Comparte solo carpetas de confianza.',web:'Busca en Wikipedia, GitHub y Stack Overflow o lee enlaces públicos. Escribe arriba solo la consulta que quieras enviar.',github:'Se consultan rutas y fragmentos del repositorio.',code:'Puedes preguntar o pedir un cambio. Escribe /automejora antes de tu petición para preparar una propuesta.',custom:'Pide un botón con un prompt reutilizable, color, tamaño de letra, modelo predeterminado o instrucciones.'})[value]
+ $('hint').textContent=({chat:'',folder:'Los cambios requieren aprobación. Comparte solo carpetas de confianza.',web:'Busca en Wikipedia, GitHub y Stack Overflow o lee enlaces públicos. Escribe arriba solo la consulta que quieras enviar.',github:'Se consultan rutas y fragmentos del repositorio.',code:'Agente de interfaz · HTML, estilos y JavaScript. Usa /automejora para proponer cambios. Los permisos se gestionan en Ajustes.',custom:'Pide un botón con un prompt reutilizable, color, tamaño de letra, modelo predeterminado o instrucciones.'})[value]
  privacy()
 }
 function hero(){
@@ -324,32 +324,135 @@ $('exit').onclick=async()=>{await api('exit');sessionStorage.removeItem('aw');do
 $('improve').onclick=()=>{source('code');if(!chat.items.length){$('thread').replaceChildren();hero()}renderList();$('prompt').focus()}
 let connectedProviders=[],isDesktop=false
 const consent=new Set()
+let providerRows=[],trustedNvidia=false,localRows=[],installed=[],available=[],catalogText='',testing=false
+const declined=new Set()
+function route(kind){
+ const id=$('profile').value
+ if(['nvidia','gemini','openrouter','groq'].includes(id)&&!providerRows.some(p=>p.configured&&p.id===id))return []
+ const list=['auto','power'].includes(id)?(trustedNvidia&&['chat','code'].includes(kind)?['nvidia']:['nvidia','gemini','openrouter','groq']):['gemini','groq','openrouter','nvidia'].includes(id)?[...new Set([id,'nvidia'])]:[]
+ return list.map(x=>providerRows.find(p=>p.id===x&&p.configured)).filter(Boolean)
+}
+function automatic(kind){
+ return trustedNvidia&&['chat','code'].includes(kind)&&['auto','power','nvidia'].includes($('profile').value)
+}
+function allowed(kind){
+ const key=scopeKey(kind)
+ return !declined.has(key)&&(automatic(kind)||consent.has(key))
+}
+function modelCommand(value){
+ const t=value.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f¿?¡!,]/g,'').trim().replace(/[. ]+$/,'').replace(/^hola\s+/,'').replace(/\s+por favor$/,'')
+ if(/^(?:que (?:modelo|agente|ia) (?:eres|usas|utilizas|estas usando|se esta usando)|eres (?:de )?(?:nvidia|gemini|qwen)|\/modelo)$/.test(t))return 'info'
+ const m=t.replace(/^quiero que cambies /,'cambia ').replace(/^cambia de modelo a /,'cambia a ').match(/^(?:\/modelo\s+|(?:(?:me )?(?:puedes|podrias|quiero que|quiero)\s+)?(?:cambia(?:r|s|te|me|rte)?|pasar?|usa(?:r|s)?|utiliza(?:r|s)?|pon(?:er|me)?|activa(?:r)?|vuelve)(?: el modelo)?\s+(?:(?:a|al|el|la|modo|modelo|de|del)\s+)*)(.+)$/)
+ if(!m)return ''
+ const name=m[1].replace(/\s+/g,'')
+ return new Map([['nvidia','nvidia'],['nvidianim','nvidia'],['nvidianemotron','nvidia'],['nemotron','nvidia'],['google','gemini'],['gemini','gemini'],['googlegemini','gemini'],['openrouter','openrouter'],['groq','groq'],['auto','auto'],['automatico','auto'],['local','local'],['sololocal','local'],['potencia','power'],['ahorro','save'],['qwen','local'],['qwen9b','9b'],['qwen3.59b','9b'],['qwen4b','4b'],['qwen3.54b','4b'],['qwencoder','coder']]).get(name)||installed.find(x=>/^qwen\d+(?:\.\d+)?:\d+b$/.test(x)&&x.replace(':','')===name)||''
+}
+function selectModel(id,kind){
+ if(id==='info'){
+  $('prompt').value='';remember()
+  const last=chat.items.slice().reverse().find(x=>x.role==='assistant'&&!x.failed&&x.stats?.model)
+  return notice('Agente de AI Workspace · '+(kind==='code'?'Automejora':'Asistente')+' · '+(last?'Última respuesta de '+last.stats.model:'Todavía no hay respuesta de un modelo.')+' · Selección actual: '+$('profile').value)
+ }
+ if(['nvidia','gemini','groq','openrouter'].includes(id)&&!providerRows.some(p=>p.id===id&&p.configured))return notice('Conecta '+id+' en Ajustes y actualizaciones.')
+ if(id==='coder'&&$('coderOption').hidden)return notice('Descarga Qwen Coder en Ajustes.')
+ $('profile').value=id
+ $('profile').onchange()
+ if(cloudReady(kind)&&!allowed(kind)){
+  $('cloud').checked=true
+  $('cloud').onchange()
+ }
+ $('prompt').value='';remember()
+ notice('Selección de este chat · '+($('profile').selectedOptions?.[0]?.textContent||id)+' · '+$('privacy').textContent)
+}
+function health(){
+ const all=providerRows.filter(p=>p.configured||p.status?.startsWith('No se pudo cargar'))
+ const failed=all.filter(p=>!p.connected&&!p.status.includes('falta probar'))
+ const errors=localRows.filter(x=>x.error)
+ const warnings=[...failed.map(p=>p.name+' · '+p.status),...errors.map(p=>p.name+' · '+p.error)]
+ $('modelAlert').hidden=!warnings.length
+ $('modelAlert').textContent=warnings.join('\n')
+ const count=localRows.filter(x=>x.ok).length+all.filter(p=>p.connected).length
+ const status=$('status')
+ const active=all.filter(p=>p.connected).map(p=>p.name.split(' ')[0]).join(' · ')
+ status.textContent=(testing?'Probando… · ':'')+(active?active+' · ':'')+count+' activos'+(failed.length+errors.length?' · ⚠ '+(failed.length+errors.length)+(failed.length+errors.length===1?' fallo':' fallos'):'')+(available.length?' · ↑ Qwen':'')
+ status.title=$('health').textContent=[...all.map(p=>p.name+' · '+p.status),...localRows.map(x=>x.name+' · '+(x.ok?'Conectado':x.error||'Probando…')),catalogText].filter(Boolean).join('\n')
+ $('trustNvidia').textContent=trustedNvidia?'Desactivar permiso permanente de NVIDIA':'Recordar permiso de NVIDIA'
+ $('trustNvidia').hidden=!isDesktop||(!trustedNvidia&&!all.some(x=>x.id==='nvidia'&&x.configured))
+}
+$('trustNvidia').onclick=async()=>{
+ const r=await api('providers/trust',{enable:!trustedNvidia})
+ trustedNvidia=r.trusted;consent.clear();declined.clear();privacy();health()
+}
+$('modelAlert').onclick=$('status').onclick=()=>$('manage').click()
+async function catalogue(){
+ $('offers').replaceChildren();available=[];catalogText='Consultando Ollama…';health()
+ try{
+  available=(await api('models/catalog')).filter(name=>!installed.includes(name))
+  catalogText=available.length?'Nuevas versiones disponibles. Se conserva Qwen 3.5.':'No se encontraron nuevas versiones compatibles.'
+  for(const name of available){
+   const b=node('button','Instalar '+name)
+   b.onclick=async()=>{
+    if(jobs.size)return notice('Espera al final de las tareas.')
+    if(!confirm('¿Descargar '+name+'? '+(name.endsWith(':27b')?'Ocupa unos 19 GB. Supera los 8 GB de tu RTX 2070 y puede ir muy lento al usar RAM. ':'Necesita varios GB. ')+'Tendrá prioridad según su tamaño en Auto local.'))return
+    $('settings').close()
+    const c=chat,j=begin(c,'coder')
+    let msg
+    try{msg=(await api('run',{chatId:c.id,action:'qwen',model:name},j)).answer;await diagnose();await catalogue()}catch(e){msg=e.message}finally{finish(c,j,msg)}
+   }
+   $('offers').append(b)
+  }
+ }catch{catalogText='Catálogo de Qwen no disponible. Reintenta más tarde.'}
+ health()
+}
+$('catalog').onclick=catalogue
+async function checks(){
+ if(testing)return
+ testing=true;$('checkModels').disabled=true
+ const rows=localRows
+ health()
+ try{
+  const cloud=providerRows.filter(p=>p.configured).map(async p=>{
+   try{const entry=(await api('providers/test',{id:p.id})).find(x=>x.id===p.id);if(entry)providerRows=providerRows.map(x=>x.id===p.id?entry:x)}
+   catch{p.status='Prueba fallida';p.connected=false}
+   health()
+  })
+  for(const row of rows){
+   if(row.name==='Ollama')continue
+   try{Object.assign(row,{ok:false,error:''},await api('models/probe',{model:row.name}))}catch{row.error='No se pudo comprobar el modelo'}
+   health()
+  }
+  await Promise.all(cloud)
+ }finally{testing=false;$('checkModels').disabled=false;health()}
+}
+$('checkModels').onclick=checks
+
 function sharingScope(kind){
  return kind==='github'&&$('private').checked?'private':kind
 }
 function scopeKey(kind){
- return JSON.stringify([chat.id,sharingScope(kind),kind==='github'?chat.repo:'',kind==='folder'?$('folder').value.trim():''])
+ return JSON.stringify([chat.id,$('profile').value,sharingScope(kind),kind==='github'?chat.repo:'',kind==='folder'?$('folder').value.trim():''])
 }
 function cloudReady(kind){
- return connectedProviders.length>0&&['auto','power'].includes($('profile').value)&&kind!=='custom'&&(isDesktop||kind==='chat')
+ return route(kind).length>0&&kind!=='custom'&&(isDesktop||kind==='chat')
 }
 function privacy(){
  if(!chat)return
  const kind=$('source').value
  const can=cloudReady(kind)
  $('cloudOpt').hidden=!can
- $('cloud').checked=can&&consent.has(scopeKey(kind))
- $('privacy').textContent=$('cloud').checked?'Local + nube':kind==='web'||kind==='github'?'Internet · IA local':'IA local'
+ $('cloud').checked=can&&allowed(kind)
+ $('privacy').textContent=$('cloud').checked?route(kind).map(p=>p.name.replace('Google AI Studio','Gemini')).join(' → ')+' → local':kind==='web'||kind==='github'?'Internet · IA local':'IA local'
 }
 $('cloud').onchange=()=>{
  const id=scopeKey($('source').value)
  if($('cloud').checked&&cloudReady($('source').value)){
-  if(confirm('¿Permitir el envío a '+connectedProviders.join(', ')+' en este chat y fuente? Puede incluir tus mensajes, instrucciones y fragmentos de código. Usa solo cuentas gratuitas sin facturación.'))consent.add(id)
- }else consent.delete(id)
+  if(confirm('¿Permitir el envío a '+route($('source').value).map(p=>p.name).join(', ')+' en este chat y fuente? Puede incluir tus mensajes, instrucciones y fragmentos de código. Usa solo cuentas gratuitas sin facturación.')){consent.add(id);declined.delete(id)}else declined.add(id)
+ }else {consent.delete(id);declined.add(id)}
  privacy()
 }
 $('folder').oninput=privacy
 function activeProviders(rows){
+ providerRows=rows;health()
  const names=rows.filter(p=>p.configured).map(p=>p.name)
  if(names.join()!==connectedProviders.join())consent.clear()
  connectedProviders=names
@@ -361,6 +464,8 @@ async function panel(action='providers',body={}){
  try{
   const rows=await api(action,body)
   activeProviders(rows)
+  if(body.id==='nvidia'&&body.remove){trustedNvidia=false;health();privacy()}
+  if(action==='providers/configure'&&!body.remove){label.textContent='Probando conexión…';return await panel('providers/test',{id:body.id})}
   $('providerCards').replaceChildren()
   for(const p of rows){
    const card=node('section','','providerCard'),top=node('div','','row')
@@ -443,9 +548,17 @@ $('undo').onclick=async()=>{try{prefs=await api('prefs',{undo:true});style();$('
 $('restart').onclick=async()=>{ $('restart').disabled=true;try{const d=await api('start');$('settingsMsg').textContent=d.running?'Ollama activo.':'No se pudo iniciar Ollama.';await diagnose(true)}finally{$('restart').disabled=false} }
 async function diagnose(detail=false){
  const d=await api('info',{detail})
+ trustedNvidia=!!d.trusted
+ installed=d.models
+ const current=$('profile').value||chat?.profile||'auto'
+ $('newQwen').replaceChildren()
+ for(const name of d.testable||[])if(/^qwen\d+(?:\.\d+)?:\d+b$/.test(name))$('newQwen').append(new Option(name,name))
+ $('profile').value=current
+ if(!$('profile').value)$('profile').value='local'
+ localRows=d.testable?.length?d.testable.map(name=>localRows.find(x=>x.name===name)||{name}):[{name:'Ollama',error:d.running?'No se encontraron modelos compatibles o falló la consulta':'Servidor detenido'}]
  isDesktop=!!d.desktop;activeProviders(d.providers||[]);$('coderOption').hidden=!d.models.includes('qwen2.5-coder:7b');$('getCoder').hidden=!$('coderOption').hidden
  $('upgrade').disabled=$('publish').disabled=!d.desktop||jobs.size>0
- $('status').textContent=d.running?'● Ollama activo':'○ Ollama en espera'
+ health()
  $('diagnostic').textContent=['AI Workspace '+d.version+(d.revision?' · '+d.revision.version.slice(0,8):''),d.revision?.reason||'',d.gpu,...d.models,'GitHub CLI '+(d.gh?'disponible':'pendiente'),'ripgrep '+(d.rg?'disponible':'pendiente')].join('\n')
 }
 function resetRepo(){
@@ -530,6 +643,17 @@ $('send').onclick=async()=>{
  if(jobs.size>=4)return notice('Ya hay cuatro tareas activas. Puedes escribir un borrador mientras termina una.')
  const c=chat
  let forceDraft=false,prompt=$('prompt').value.trim(),kind=$('source').value
+ const selection=modelCommand(prompt)
+ if(selection)return selectModel(selection,kind)
+ if((kind==='code'||/^\/automejora\s/i.test(prompt))&&/nvidia/i.test(prompt)&&/autoriza|popup|permiso/i.test(prompt)&&/siempre|no (?:quiero|pedir)|recordar|cada vez/i.test(prompt)){
+  if(!trustedNvidia&&providerRows.some(p=>p.id==='nvidia'&&p.configured)&&isDesktop){
+   await $('trustNvidia').onclick()
+   if(trustedNvidia){$('prompt').value='';remember();return notice('NVIDIA autorizado para Chat y Automejora. Puedes desactivarlo en Ajustes.')}
+  }
+  $('settings').showModal();$('trustNvidia').scrollIntoView?.({block:'center'})
+  $('settingsMsg').textContent=trustedNvidia?'El permiso ya está activo.':'Conecta NVIDIA para recordar el permiso.'
+  return
+ }
  if(/^\/(codigo|código|desarrolla|automejora)\s/i.test(prompt)){prompt=prompt.replace(/^\/\S+\s+/,'');kind='code';forceDraft=true;source(kind)}
  if(/^\/mejora\s/i.test(prompt)){prompt=prompt.slice(8).trim();kind='custom';source(kind)}
  if(kind!=='code'&&/^https:\/\/github\.com\/[\w-]+(?:\/[\w.-]+)?\/?(?:\s|$)/i.test(prompt)){
@@ -539,7 +663,11 @@ $('send').onclick=async()=>{
  if(kind==='github'&&!c.repo)return notice('Carga primero un repositorio.')
  if(kind==='web'&&!$('web').value.trim())return notice('Escribe arriba las palabras clave o la URL que quieres consultar.')
  if(kind==='folder'&&!$('folder').value.trim())return notice('Introduce la ruta local del proyecto.')
- const share=cloudReady(kind)&&consent.has(scopeKey(kind))?sharingScope(kind):''
+ if(cloudReady(kind)&&!allowed(kind)&&!declined.has(scopeKey(kind))){
+  $('cloud').checked=true;$('cloud').onchange()
+ }
+ const share=cloudReady(kind)&&allowed(kind)?sharingScope(kind):''
+ if(!share&&['nvidia','gemini','groq','openrouter'].includes($('profile').value))return notice('Activa Nube y conecta el proveedor o selecciona un modelo local.')
  c.restricted=!share
  c.dir=kind==='folder'?$('folder').value.trim():''
  if(kind!=='github')resetRepo()
@@ -560,6 +688,7 @@ $('send').onclick=async()=>{
  user.conversation=!!d.conversation
  const item={role:'assistant',sharedContext,canDraft:!!d.canDraft,content:d.answer,chatActions:!!d.chatActions,events:j.events,links:d.links,stats:j.stats,failed}
  c.items.push(item)
+ if(share)api('providers').then(activeProviders).catch(()=>{})
  if(d.change||d.patch){c.restricted=true;if(d.patch)c.kind='code'}
  if(d.change||d.proposal||d.patch)proposals.set(c.id,d)
  if(chat===c){j.live.parentNode.remove();j.live=null;showItem(item);source(c.kind);end()}
@@ -577,5 +706,6 @@ $('backVersion').onclick=async()=>{
 }
 async function init(){
  const r=await api('list');chats=r.list;prefs=r.prefs;style();const resume=sessionStorage.getItem('resumeChat');if(resume)sessionStorage.setItem('resumeChat','');render(resume&&chats.some(x=>x.id===resume)?await api('open',{id:resume}):null);await diagnose()
+ if(isDesktop){checks().catch(notice);catalogue().catch(notice)}
 }
 init().catch(notice)

@@ -5,17 +5,55 @@ export const local='http://127.0.0.1:11439'
 export const coder='qwen2.5-coder:7b'
 export const small='qwen3.5:4b-q4_K_M', big='qwen3.5:9b-q4_K_M', free='openrouter/free'
 const remote='https://openrouter.ai/api/v1/chat/completions'
+export function newer(name){
+ return /^qwen(?:3\.(?:[6-9]|[1-9]\d)|[4-9](?:\.\d{1,2})?):(?:4|9|27)b$/.test(name)
+}
+const size=name=>parseInt(name.split(':')[1])
+let upgrades=[]
+export function inventory(models){
+ upgrades=models.filter(newer).sort((a,b)=>size(b)-size(a)||b.localeCompare(a,'en',{numeric:true}))
+}
+export async function releases(send=fetch){
+ const page=async path=>{
+  const r=await send('https://ollama.com/'+path,{redirect:'error',signal:AbortSignal.timeout(9000)})
+  if(!r.ok)throw Error('Catálogo no disponible')
+  return r.text()
+ }
+ const html=await page('search?q=qwen').catch(()=>'')
+ const names=new Set(['qwen3.6'])
+ for(const m of html.matchAll(/\/library\/(qwen\d(?:\.\d{1,2})?)(?=["'/?#\s])/g)){
+  if(newer(m[1]+':4b')&&names.size<6)names.add(m[1])
+ }
+ const result=await Promise.allSettled([...names].map(async name=>{
+  const html=await page('library/'+name+'/tags')
+  return [4,9,27].map(n=>name+':'+n+'b').filter(id=>html.includes(id+'"')||html.includes(id+'<'))
+ }))
+ const found=result.flatMap(x=>x.value||[])
+ if(!found.length)throw Error('No se pudo verificar el catálogo de Qwen.')
+ return found.sort((a,b)=>b.localeCompare(a,'en',{numeric:true}))
+}
+export async function probe(model,send=fetch){
+ if(![small,big,coder,...upgrades].includes(model))throw Error('Modelo desconocido')
+ const signal=AbortSignal.timeout(180000)
+ const release=await reserve(signal,()=>{})
+ try{
+  const r=await send(local+'/api/chat',{method:'POST',redirect:'error',signal,headers:{'Content-Type':'application/json'},body:JSON.stringify({model,stream:false,messages:[{role:'user',content:'Reply OK'}],...(model===coder?{}:{think:false}),options:{num_ctx:2048,num_predict:12},keep_alive:'1m'})})
+  if(!r.ok)return {error:'Ollama HTTP '+r.status+' · revisa la instalación y la memoria disponible'}
+  return (await r.json()).message?.content?.trim()?{ok:true}:{error:'Sin respuesta de texto'}
+ }catch(e){return {error:signal.aborted?'Tiempo de espera agotado':'Sin conexión con Ollama'}}
+ finally{release()}
+}
 export function chain(mode,key,complex){
  const cloud=key?[free]:[]
  switch(mode){
  case 'auto': return complex?[...cloud,big,small]:[big,small,...cloud]
- case 'power': return [...cloud,big,small]
+ case 'power': return [...cloud,...chain('local')]
  case 'save': return complex?[...cloud,big,small]:[small,big]
- case 'local': return [big,small]
+ case 'local': return [...upgrades.filter(x=>size(x)>=9),big,...upgrades.filter(x=>size(x)===4),small]
  case '4b': return [small]
  case '9b': return [big]
  case 'coder': return [coder]
- default: throw Error('Perfil desconocido')
+ default: if(upgrades.includes(mode))return [mode];throw Error('Perfil desconocido')
  }
 }
 export function compact(messages,max=10000){

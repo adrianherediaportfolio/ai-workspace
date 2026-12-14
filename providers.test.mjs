@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {providers,dispatch,scopeFor,installCoder} from './providers.mjs'
 import {execute} from './app.mjs'
-import {router,local,small,big,coder} from './router.mjs'
+import {router,local,small,big,coder,probe,releases,inventory,chain} from './router.mjs'
 import {parseKey,nemotron} from './nvidia.mjs'
 test('NVIDIA rechaza credenciales en el panel y no abre conexiones sin configurar el archivo',async()=>{
  let requests=0
@@ -99,12 +99,12 @@ test('sin autorización, fuente distinta, ahorro y perfiles locales nunca se env
  }
  assert.equal(calls,0);assert.equal(scopeFor({profile:'power',privateRepo:true,repo:'a/b'}),'private')
 })
-test('Auto usa 4B para un saludo, 9B para texto intermedio y Potencia habilita nube solo con permiso',async()=>{
+test('Auto prioriza nube autorizada incluso en saludos y 9B en local',async()=>{
  const models=[]
  const ask=router(async(u,o)=>{models.push(JSON.parse(o.body).model);return Response.json({message:{content:'ok'}})})
  const p=poolWith(async()=>gem(),['gemini'])
  for(const prompt of ['Hola','x'.repeat(180)])await execute({profile:'auto',share:'chat',prompt},()=>{},signal,ask,p)
- assert.deepEqual(models,[small,big])
+ assert.deepEqual(models,[]);assert.equal(p.list()[1].calls,2);await execute({profile:'auto',prompt:'Hola'},()=>{},signal,ask,p);assert.deepEqual(models,[big])
  const r=await execute({profile:'power',share:'chat',prompt:'hola'},()=>{},signal,ask,p)
  assert.match(r.trace.at(-1),/Google/)
 })
@@ -199,4 +199,39 @@ test('Google identifica un fallo DNS sin copiar el error',async()=>{
  const g=(await p.test('gemini')).find(x=>x.id==='gemini')
  assert.match(g.status,/DNS/)
  assert.equal(g.wait,15)
+})
+
+test('Auto consulta NVIDIA antes que Google incluso para un saludo',async()=>{
+ const p=poolWith(async()=>ok(),['nvidia','gemini'])
+ const r=await dispatch(p,{profile:'auto',share:'chat',prompt:'Hola'},assert.fail,()=>{},signal,false)(opts)
+ assert.match(r.model,/NVIDIA/)
+ assert.equal(p.list()[1].calls,0)
+})
+test('Google rechazado pasa a NVIDIA y después a local sin enviar a terceros',async()=>{
+ const calls=[]
+ const p=poolWith(async url=>{calls.push(url);return new Response('',{status:401})})
+ const result=await dispatch(p,{profile:'gemini',share:'chat'},o=>o.mode,()=>{},signal,false)(opts)
+ assert.equal(result,'local')
+ assert.equal(calls.length,2)
+ assert.match(calls[0],/googleapis/)
+ assert.match(calls[1],/nvidia/)
+ assert.match(p.list()[2].status,/401/)
+})
+test('Permiso persistente de NVIDIA no concede acceso a Google',async()=>{
+ const p=poolWith(async()=>new Response('',{status:503}))
+ const r=await dispatch(p,{profile:'auto',nvidiaOnly:true,share:'code',selfCode:true},()=>big,()=>{},signal,true)(opts)
+ assert.equal(r,big)
+ assert.deepEqual(p.list().map(x=>x.calls),[0,0,1,0])
+})
+test('Catálogo y prueba de Qwen sin borrar modelos anteriores',async()=>{
+ const models=await releases(async url=>new Response(url.includes('search')?'<a href="/library/qwen4">':url.includes('qwen4')?'<a href="/library/qwen4:9b">':'<a href="/library/qwen3.6:27b"><a href="/library/qwen3.6:99b">'))
+ assert.deepEqual(models,['qwen4:9b','qwen3.6:27b'])
+ inventory(models)
+ try{
+  assert.deepEqual(chain('local'),['qwen3.6:27b','qwen4:9b',big,small])
+  assert.deepEqual(chain('qwen4:9b'),['qwen4:9b'])
+  const r=await probe(models[0],async(url,o)=>url===local+'/api/chat'&&JSON.parse(o.body).model===models[0]?Response.json({message:{content:'OK'}}):new Response('',{status:500}))
+  assert(r.ok)
+  await assert.rejects(probe('other:1b',assert.fail))
+ }finally{inventory([])}
 })

@@ -1,5 +1,5 @@
 import {localKey} from './nvidia.mjs'
-import {providers,dispatch,scopeFor,installCoder} from './providers.mjs'
+import {providers,dispatch,targets as routeIds,scopeFor,installCoder} from './providers.mjs'
 import {jobs} from './jobs.mjs'
 import {manager} from './changes.mjs'
 import {intent,silenceReply,chatHelp,interaction,converse} from './intent.mjs'
@@ -7,7 +7,7 @@ import http from 'node:http'
 import fs from 'node:fs'
 import path from 'node:path'
 import {randomBytes} from 'node:crypto'
-import {router,local} from './router.mjs'
+import {router,local,inventory,releases,probe,newer,big,small,coder} from './router.mjs'
 import {start,cmd,exe,ready,root} from './runtime.mjs'
 import {choose,improve,gitReader,archive,update,writeJSON} from './control.mjs'
 import {agent} from './agent.mjs'
@@ -16,10 +16,13 @@ export {agent}
 const port=process.connected&&process.argv.includes('--desktop')?0:11452,token=randomBytes(32).toString('hex')
 let base='http://127.0.0.1:'+port
 let run=router();const dataDir=path.join(root,'data')
+const permission=path.join(dataDir,'allow-nvidia')
+const trusted=()=>!!process.connected&&fs.existsSync(permission)
+let offered=[]
 const marker=path.join(dataDir,'remember-nvidia')
 const pool=providers(fetch,Date.now,localKey,on=>{
  if(on){if(!fs.existsSync(marker))fs.writeFileSync(marker,'enabled',{flag:'wx'})}
- else if(fs.existsSync(marker))fs.unlinkSync(marker)
+ else {if(fs.existsSync(marker))fs.unlinkSync(marker);if(fs.existsSync(permission))fs.unlinkSync(permission)}
 })
 const versions=manager(root)
 const tasks=jobs(),pending=new Map()
@@ -27,14 +30,20 @@ let store
 const chats=()=>store??=archive(dataDir)
 async function info(detail=false){
  const running=await ready()
- const models=running?(await(await fetch(local+'/api/tags',{redirect:'error',signal:AbortSignal.timeout(6000)})).json()).models.map(m=>m.name):[]
+ let models=[]
+ if(running)try{models=(await(await fetch(local+'/api/tags',{redirect:'error',signal:AbortSignal.timeout(6000)})).json()).models.map(m=>m.name)}catch{}
+ inventory(models)
  let gpu='GPU · consulta Ajustes'
  if(detail)try{gpu=cmd('nvidia-smi',['--query-gpu=name,memory.used,memory.total,utilization.gpu','--format=csv,noheader']).trim()}catch{}
- return {version:'0.0.6',providers:pool.list(),desktop:!!process.connected,revision:versions.status(),models,running,gpu,gh:!!exe('gh'),rg:!!exe('rg')}
+ return {trusted:trusted(),testable:models.filter(x=>[big,small,coder].includes(x)||newer(x)),version:'0.0.7',providers:pool.list(),desktop:!!process.connected,revision:versions.status(),models,running,gpu,gh:!!exe('gh'),rg:!!exe('rg')}
 }
 export async function execute(d,notify,signal,ask=run,cloud=pool){
  const emit=text=>{signal.throwIfAborted();notify({text})}
  if(d.action==='update')return update(emit)
+ if(d.action==='qwen'){
+  if(!newer(d.model)||!offered.includes(d.model))throw Error('Actualiza el catálogo de Qwen.')
+  return installCoder(notify,signal,fetch,d.model)
+ }
  if(d.action==='coder')return installCoder(notify,signal)
  if(d.action==='load'){
  emit('Conectando con GitHub')
@@ -67,7 +76,7 @@ export async function execute(d,notify,signal,ask=run,cloud=pool){
  const {ctx,complex,key}=choose(d)
  const invoke=dispatch(cloud,d,ask,notify,signal,complex)
  const call=opts=>invoke({...opts,ctx})
- if(d.profile==='auto')emit(complex?(d.share?'Auto · proveedores autorizados y respaldo local':'Auto · análisis local con 9B y respaldo 4B'):d.prompt.length<=100?'Auto · consulta breve, prioridad a 4B':'Auto · prioridad a 9B')
+ if(d.profile==='auto')emit(d.share?'Auto · prioridad NVIDIA y respaldo local':'Auto · mejor Qwen local disponible')
  if(d.custom){
  emit('Preparando cambios de configuración')
  let change
@@ -150,6 +159,19 @@ export const server=http.createServer(async(req,res)=>{
  for await(const part of req){b+=part;if(b.length>8000000)throw Error('Chat demasiado largo. Abre otro.')}
  const d=JSON.parse(b)
  switch(req.url){
+ case '/models/catalog':{
+  offered=await releases()
+  return reply(offered)
+ }
+ case '/models/probe':return reply(await probe(d.model))
+ case '/providers/trust':{
+  if(!process.connected||waiting||tasks.size)throw Error('Espera al final de las tareas en la aplicación de escritorio.')
+  if(d.enable===true){
+   if(!pool.list().some(p=>p.id==='nvidia'&&p.configured))throw Error('Conecta NVIDIA primero.')
+   if(await confirmDesktop('Recordar permiso','¿Permitir NVIDIA en Chat y Automejora?','Se enviarán mensajes, historial autorizado, instrucciones y fragmentos de la interfaz a NVIDIA en Auto, Potencia y NVIDIA. Se aplicará a todos los chats hasta desactivarlo. GitHub, Internet y carpetas siguen pidiendo permiso.'))fs.writeFileSync(permission,'enabled')
+  }else if(trusted())fs.unlinkSync(permission)
+  return reply({trusted:trusted()})
+ }
  case '/providers/editor':{
   if(!process.connected||waiting||tasks.size)throw Error('Abre la edición de escritorio y espera a que terminen las tareas.')
   if(await confirmDesktop('Abrir Bloc de notas','Editar la clave local de NVIDIA','El archivo privado se abrirá fuera del chat. No compartas la pantalla mientras editas.')){
@@ -211,8 +233,8 @@ export const server=http.createServer(async(req,res)=>{
  case '/run':break
  default:throw Error('Petición no válida')
  }
- if(versions.status().trial&&['update','coder'].includes(d.action))throw Error('Confirma primero la interfaz de prueba.')
- const job=tasks.begin(d.chatId||'legacy',['update','coder'].includes(d.action))
+ if(versions.status().trial&&['update','coder','qwen'].includes(d.action))throw Error('Confirma primero la interfaz de prueba.')
+ const job=tasks.begin(d.chatId||'legacy',['update','coder','qwen'].includes(d.action))
  const controller=job.controller
  res.writeHead(200,{'Content-Type':'application/x-ndjson; charset=utf-8'})
  res.on('close',()=>{if(!res.writableEnded)controller.abort()})
@@ -221,9 +243,11 @@ export const server=http.createServer(async(req,res)=>{
  pending.delete(d.chatId)
  send({text:'Petición recibida'})
 
- if(d.share&&d.share===scopeFor(d)&&['private','folder','code','github','web'].includes(d.share)){
+ const remembered=trusted()&&['auto','power','nvidia'].includes(d.profile)&&['chat','code'].includes(d.share)&&!d.web&&!d.repo&&!d.dir&&d.share===scopeFor(d)
+ d.nvidiaOnly=remembered
+ if(!remembered&&d.share&&d.share===scopeFor(d)&&['private','folder','code','github','web'].includes(d.share)){
   if(!process.connected||waiting)throw Error('Autoriza la consulta en la edición de escritorio o usa IA local.')
-  const targets=pool.list().filter(x=>x.configured).map(x=>x.name).join(', ')
+  const targets=pool.list().filter(x=>x.configured&&routeIds(d).includes(x.id)).map(x=>x.name).join(', ')
   if(!targets||!await confirmDesktop('Autorizar este turno','Enviar información a '+targets+'?',(d.dir?'Carpeta '+d.dir:d.repo?'Repositorio '+d.repo:d.web?'Contenido web':'Código de AI Workspace')+'. Se pueden enviar fragmentos, mensajes compartidos y resultados de herramientas. Usa solo cuentas sin facturación.'))throw Error('Envío externo cancelado.')
  }
  const result=await execute(d,send,controller.signal)

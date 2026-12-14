@@ -1,17 +1,17 @@
 <!doctype html>
 <html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>AI Workspace · Estudio</title><link rel="stylesheet" href="/style.css">
-<body><aside id="rail"><header><b class="brand">◈</b><strong>AI Workspace</strong><small>v0.0.6</small></header>
+<body><aside id="rail"><header><b class="brand">◈</b><strong>AI Workspace</strong><small>v0.0.7</small></header>
 <button class="primary" id="new">＋　Nuevo chat</button>
 <button id="newCode">✧　Nueva automejora</button><input id="filter" type="search" placeholder="Buscar conversaciones" aria-label="Buscar conversaciones">
 <div class="cap" id="count">CONVERSACIONES</div><nav id="list"></nav>
-<div class="foot"><button id="archived">▤　Archivados</button><button id="manage">⚙　Ajustes y actualizaciones</button><button id="exit">⏻　Cerrar servidor</button></div></aside>
-<main><header><button id="toggle" aria-label="Mostrar u ocultar chats">☰</button><strong id="title">Nuevo chat</strong><button id="rename" title="Renombrar chat">Renombrar</button><button id="archive" title="Cerrar y guardar en Archivados">Cerrar chat</button><span class="space"></span><small id="status">Conectando…</small></header>
+<button id="modelAlert" hidden></button><div class="foot"><button id="archived">▤　Archivados</button><button id="manage">⚙　Ajustes y actualizaciones</button><button id="exit">⏻　Cerrar servidor</button></div></aside>
+<main><header><button id="toggle" aria-label="Mostrar u ocultar chats">☰</button><strong id="title">Nuevo chat</strong><button id="rename" title="Renombrar chat">Renombrar</button><button id="archive" title="Cerrar y guardar en Archivados">Cerrar chat</button><span class="space"></span><button id="status">Comprobando modelos…</button></header>
 <div id="scroll"><div id="thread"></div></div>
 <section id="bottom"><div class="row" id="pendingRow" hidden><strong>Cambio pendiente</strong><span class="space"></span><button id="reviewPending">Revisar propuesta</button></div>
 <div id="activity" hidden><div class="row"><i></i><strong id="stage">Preparando</strong><span class="space"></span><small id="elapsed"></small><button id="stop">Detener</button></div><div id="events"></div></div>
 <div class="row meta"><span id="model">Ollama</span><span class="space"></span><span id="usage"></span><progress id="bar" value="0" max="8192"></progress></div>
 <div id="composer"><div class="row"><select id="source" aria-label="Fuente"><option value="chat">Chat</option><option value="github">GitHub</option><option value="folder">Carpeta local</option><option value="web">Internet</option><option value="custom">Personalizar</option><option value="code">Automejora</option></select>
-<select id="profile" aria-label="Modelo"><option value="auto">Auto</option><option value="local">Solo local</option><option value="9b">Qwen 9B</option><option value="4b">Qwen 4B</option><option id="coderOption" hidden value="coder">Qwen Coder 7B</option><option value="power">Potencia</option><option value="save">Ahorro</option></select>
+<select id="profile" aria-label="Modelo"><option value="auto">Auto</option><option value="nvidia">NVIDIA NIM</option><option value="gemini">Google Gemini</option><option value="groq">Groq</option><option value="openrouter">OpenRouter</option><option value="local">Solo local</option><option value="9b">Qwen 9B</option><option value="4b">Qwen 4B</option><option id="coderOption" hidden value="coder">Qwen Coder 7B</option><option value="power">Potencia</option><option value="save">Ahorro</option><optgroup id="newQwen" label="Qwen instalados"></optgroup></select>
 <span class="space"></span><label id="cloudOpt" hidden><input id="cloud" type="checkbox"> Nube</label><small id="privacy"></small></div>
 <div id="github" hidden><div class="row"><input id="url" aria-label="GitHub" placeholder="https://github.com/usuario/repositorio"><button id="load">Cargar</button></div>
 <label><input id="private" type="checkbox"> Usar mi cuenta de GitHub CLI para una URL privada</label>
@@ -28,14 +28,17 @@
 <div class="row"><button id="closeChat" type="button">Cerrar y archivar</button><span class="space"></span><button type="button" id="cancelName">Cancelar</button><button type="submit" class="primary">Guardar</button></div></form></dialog>
 <dialog id="closedChats"><form method="dialog"><button class="close">Cerrar</button></form><h2>Chats archivados</h2><div id="closedList"></div></dialog>
 
-<dialog id="settings"><form method="dialog"><button class="close">Cerrar</button></form><h2>Tu espacio</h2><pre id="diagnostic"></pre><button id="restart">Iniciar Ollama</button><p>Inicio silencioso · el chat no arranca procesos de consola para generar respuestas. Si Ollama se detiene, inícialo aquí.</p>
+<dialog id="settings"><form method="dialog"><button class="close">Cerrar</button></form><h2>Modelos disponibles</h2><pre id="health"></pre><button id="checkModels">Probar conexiones</button>
+<button id="catalog">Buscar versiones de Qwen</button><div id="offers"></div>
+<h3>Tu equipo</h3><pre id="diagnostic"></pre><button id="restart">Iniciar Ollama</button><p>Inicio silencioso · el chat no arranca procesos de consola para generar respuestas. Si Ollama se detiene, inícialo aquí.</p>
 <button id="getCoder">Descargar Qwen Coder 7B</button><h3>Modelos y proveedores</h3>
-<p>Auto usa Qwen 4B para consultas breves y 9B para el resto. Si autorizas la nube, Auto la prioriza en tareas complejas y Potencia en todas. Ahorro y los perfiles locales usan Ollama. El indicador S–XL mide el texto acumulado.</p>
+<p>Auto prioriza NVIDIA, Google, OpenRouter y Groq con tu permiso. Sin nube usa el Qwen local más grande disponible. Puedes escribir «cambia a NVIDIA» o «usa Qwen 9B». Al abrir se envía un saludo de prueba a los proveedores configurados. Consume cuota.</p>
+<button id="trustNvidia">Recordar permiso de NVIDIA</button><p>Solo para Chat y Automejora. Con el permiso guardado, Auto y Potencia usan NVIDIA y después Ollama en esas dos fuentes.</p>
 <div class="providerNote">Solo cuentas sin facturación. OpenRouter se limita a rutas gratuitas. Para Google, NVIDIA y Groq debes verificar tu plan en origen. La aplicación no puede comprobar si tienes facturación activa.</div>
 <p>Las claves se descargan de memoria al cerrar el servidor. El archivo privado de NVIDIA permanece en tu equipo. «Probar» envía un saludo de prueba y consume cuota. Las cifras corresponden a esta sesión y a los límites que comunique el proveedor.</p>
 <div id="providerCards"></div>
 <button id="refreshProviders">Actualizar estado</button><small id="providerStatus" role="status"></small>
-<p>Activa «Nube» junto al selector de modelo en cada chat y fuente. Las consultas de chat pueden incluir tus instrucciones y el historial autorizado. Para archivos, GitHub, Internet y Automejora se solicita confirmación adicional por turno en escritorio. No compartas secretos.</p>
+<p>Activa «Nube» junto al selector de modelo en cada chat y fuente. Las consultas de chat pueden incluir tus instrucciones y el historial autorizado. Para archivos, GitHub, Internet y Automejora sin permiso guardado se solicita confirmación adicional por turno en escritorio. No compartas secretos.</p>
 
 <h3>Actualizaciones</h3><p>Comprueba las versiones oficiales de Ollama, GitHub CLI y ripgrep. Descarga los cambios verificados. En la edición de escritorio puedes actualizar la aplicación desde main y enviar tus mejoras confirmadas a GitHub.</p><button id="update">Actualizar componentes</button>
 <h3>GitHub · ai-workspace</h3><button class="primary" id="upgrade">Actualizar desde GitHub</button> <button id="publish">Crear PR de automejora</button><p>Para publicar, conecta tu cuenta una vez con Conectar-GitHub.cmd. Tú decides cuándo fusionar el borrador.</p>

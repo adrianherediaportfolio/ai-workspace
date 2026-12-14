@@ -12,7 +12,7 @@ export function intent(d){
  return ''
 }
 export function silenceReply(){
- return {answer:'AI Workspace 0.0.6 ya usa el arranque silencioso. Enviar mensajes no abre CMD ni inicia Ollama. Para arrancar la app sin consola usa el acceso «Abrir-sin-consola.vbs». Si otra ventana sigue apareciendo, comprueba su título. El modelo puede mantener la GPU ocupada durante diez minutos desde la última consulta.'}
+ return {answer:'AI Workspace 0.0.7 ya usa el arranque silencioso. Enviar mensajes no abre CMD ni inicia Ollama. Para arrancar la app sin consola usa el acceso «Abrir-sin-consola.vbs». Si otra ventana sigue apareciendo, comprueba su título. El modelo puede mantener la GPU ocupada durante diez minutos desde la última consulta.'}
 }
 
 export function chatHelp(prompt){
