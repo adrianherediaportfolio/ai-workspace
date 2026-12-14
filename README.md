@@ -2,6 +2,10 @@
 
 Asistente de programación para Windows con sesiones locales, lectura de GitHub y modelos Qwen mediante Ollama. Automejora permite conversar y preparar cambios en el mismo chat. Para pedir una propuesta explícitamente, escribe **/automejora** seguido del cambio.
 
+## Delegación cloud desde ChatGPT
+
+La [guía de delegación cloud](docs/cloud-delegation.md) describe la cola de tareas con Nemotron 3 Ultra y OpenCode, la separación entre repositorios públicos y privados y la revisión obligatoria de PRs. Es independiente de la aplicación de escritorio.
+
 ## Migrar desde la versión portátil 2.x
 
 Espera a que se guarden las respuestas pendientes. La aplicación anterior puede seguir abierta durante la copia. Los cambios posteriores no se sincronizan entre ambas carpetas. Desde una copia limpia del código ejecuta **node migrate.cjs** con Node.js 24 para Windows. Se crea AI-Workspace-Desktop junto a AI-Workspace-2-Portable, se copian las conversaciones y preferencias y se reutilizan las rutas de las herramientas instaladas. Conserva la instalación anterior porque contiene herramientas que se comparten. Las modificaciones de interfaz de la versión antigua permanecen en la copia original. Si falla la descarga, repite el comando. La copia de datos solo se realiza la primera vez.
