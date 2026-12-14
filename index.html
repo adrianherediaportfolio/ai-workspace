@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>AI Workspace · Estudio</title><link rel="stylesheet" href="/style.css">
+<body><aside id="rail"><header><b class="brand">◈</b><strong>AI Workspace</strong><small>v0.0.1</small></header>
+<button class="primary" id="new">＋　Nuevo chat</button>
+<button id="newCode">✧　Nueva automejora</button><input id="filter" type="search" placeholder="Buscar conversaciones" aria-label="Buscar conversaciones">
+<div class="cap" id="count">CONVERSACIONES</div><nav id="list"></nav>
+<div class="foot"><button id="manage">⚙　Ajustes y actualizaciones</button><button id="exit">⏻　Cerrar servidor</button></div></aside>
+<main><header><button id="toggle" aria-label="Mostrar u ocultar chats">☰</button><strong id="title">Nuevo chat</strong><button id="rename" title="Renombrar chat">✎</button><button id="archive">Archivar</button><span class="space"></span><small id="status">Conectando…</small></header>
+<div id="scroll"><div id="thread"></div></div>
+<section id="bottom"><div class="row" id="pendingRow" hidden><strong>Cambio pendiente</strong><span class="space"></span><button id="reviewPending">Revisar propuesta</button></div>
+<div id="activity" hidden><div class="row"><i></i><strong id="stage">Preparando</strong><span class="space"></span><small id="elapsed"></small><button id="stop">Detener</button></div><div id="events"></div></div>
+<div class="row meta"><span id="model">Ollama</span><span class="space"></span><span id="usage"></span><progress id="bar" value="0" max="8192"></progress></div>
+<div id="composer"><div class="row"><select id="source" aria-label="Fuente"><option value="chat">Chat</option><option value="github">GitHub</option><option value="folder">Carpeta local</option><option value="web">Internet</option><option value="custom">Personalizar</option><option value="code">Automejora</option></select>
+<select id="profile" aria-label="Modelo"><option value="auto">Auto</option><option value="local">Solo local</option><option value="9b">Qwen 9B</option><option value="4b">Qwen 4B</option><option value="power">Potencia</option><option value="save">Ahorro</option></select>
+<span class="space"></span><small id="privacy"></small></div>
+<div id="github" hidden><div class="row"><input id="url" aria-label="GitHub" placeholder="https://github.com/usuario/repositorio"><button id="load">Cargar</button></div>
+<label><input id="private" type="checkbox"> Usar mi cuenta de GitHub CLI para una URL privada</label>
+<select id="repos" aria-label="Repositorios" hidden></select><select id="focus" aria-label="Archivo" hidden></select><small id="summary"></small></div>
+<input id="folder" hidden placeholder="C:\Proyectos\MiApp" aria-label="Ruta local">
+<input id="web" hidden placeholder="Palabras clave o URL HTTPS · solo este campo se envía al buscador" aria-label="Consulta web">
+<small id="hint"></small>
+<textarea id="prompt" rows="3" placeholder="¿En qué trabajamos hoy?" aria-label="Mensaje"></textarea>
+<div class="row"><button id="improve">✧　Automejora</button><span class="space"></span><small>Enter envía · Mayús + Enter añade una línea</small><button class="primary" id="send">Enviar ↑</button></div></div><div id="notice" role="status"></div>
+</section></main>
+<dialog id="settings"><form method="dialog"><button class="close">Cerrar</button></form><h2>Tu espacio</h2><pre id="diagnostic"></pre><button id="restart">Iniciar Ollama</button><p>Inicio silencioso · el chat no arranca procesos de consola para generar respuestas. Si Ollama se detiene, inícialo aquí.</p>
+<h3>Modelo automático</h3><p>Auto prioriza Qwen 9B y conserva 4B como respaldo. Con clave, las tareas complejas de chat prueban antes OpenRouter Free. Ahorro prioriza 4B. Potencia activa razonamiento local y da más espacio a la respuesta. Con clave prioriza OpenRouter en chats permitidos. Puede tardar más. S, M, L y XL indican cuánto ha crecido la conversación. El contexto se ajusta automáticamente.</p>
+<label>OpenRouter Free · opcional <input id="key" type="password" autocomplete="off" placeholder="Solo durante esta sesión"></label>
+<p>Con clave se puede enviar el historial de chat. GitHub, Internet, carpetas y mejoras usan inferencia local. Usa Solo local para impedir las consultas web.</p>
+<h3>Actualizaciones</h3><p>Comprueba las versiones oficiales de Ollama, GitHub CLI y ripgrep. Descarga los cambios verificados. Las nuevas versiones de la aplicación se instalan ejecutando su instalador.</p><button id="update">Actualizar componentes</button>
+<button id="upgrade" hidden>Actualizar aplicación desde .exe</button>
+<button id="backVersion">Restaurar interfaz anterior</button><button id="undo">Deshacer personalización</button><p id="settingsMsg"></p>
+<h3>Privacidad</h3><p>Los chats se guardan en este equipo sin cifrado adicional. Archivar oculta el chat y conserva el archivo. No compartas la URL de sesión. Usa proyectos de confianza.</p></dialog>
+<dialog id="preview"><h2 id="caption">Revisar cambio</h2><p id="reviewNote" hidden></p><pre id="diff"></pre><div class="row"><button id="discard">Descartar</button><button id="apply" class="primary">Aplicar cambio</button></div></dialog>
+<script src="/ui.js"></script></body></html>
+
