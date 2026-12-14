@@ -8,7 +8,7 @@ import {inspector} from './public.mjs'
 const exec=promisify(execFile)
 export const sizes={S:2048,M:4096,L:8192,XL:16384}
 export function choose(d){
- const complex=!!(d.repo||d.dir||d.web||d.prompt.length>450||/analiza|optimiza|depura|implement|arquitect|refactor|revisa|código|tests?|pruebas?/i.test(d.prompt))
+ const complex=!!(d.repo||d.dir||d.web||d.prompt.length>450||/analiza|audita|programa|escribe.*funci[oó]n|debug|implementa|optimiza|depura|implement|arquitect|refactor|revisa|código|tests?|pruebas?/i.test(d.prompt))
  const ctx=d.repo||d.profile==='power'||(d.history||[]).reduce((n,m)=>n+String(m.content).length,0)+d.prompt.length>10500?16384:8192
  return {ctx,complex,key:d.restricted||d.profile==='local'||d.repo||d.dir||d.web||d.custom?null:d.key||null}
 }

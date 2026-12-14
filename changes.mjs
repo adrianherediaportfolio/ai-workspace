@@ -124,7 +124,7 @@ export function manager(root,timeout=60000){
  let feedback=''
  for(let i=0;i<2;i++){
  signal.throwIfAborted()
- emit(i?'Corrigiendo la propuesta a partir del fallo':'Preparando una propuesta local con Qwen')
+ emit(i?'Corrigiendo la propuesta a partir del fallo':'Preparando una propuesta de interfaz')
  const response=await ask({mode:'local',key:null,ctx:8192,format,tools:[],messages:[
  {role:'system',content:'Eres el desarrollador de AI Workspace. Devuelve JSON con summary en español y edits. Cambios pequeños y verificables en su interfaz. Cada edición reemplaza find por insert en file. find debe ser una subcadena literal y única del código sin números de línea. Para añadir, repite el ancla en insert. No copies [...]. Prefiere cambios breves. Mantén identificadores. No añadas scripts HTML, red, almacenamiento, llamadas a api, permisos ni código remoto. Usa textContent para texto. No inventes código existente. Para peticiones de sistema, consola, ejecutables, backend o que no puedas resolver, devuelve edits vacío explicando el límite.'},
  {role:'user',content:'Peticiones previas de este chat como contexto, no vuelvas a ejecutarlas: '+previous+'\nPetición actual: '+prompt.slice(0,1250)+'\nFragmentos:\n'+excerpt+'\n'+feedback}]})

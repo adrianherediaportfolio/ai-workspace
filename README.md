@@ -1,4 +1,4 @@
-# AI Workspace v0.0.3
+# AI Workspace v0.0.4
 
 Asistente de programación para Windows con sesiones locales, lectura de GitHub y modelos Qwen mediante Ollama. Automejora permite conversar y preparar cambios en el mismo chat. Para pedir una propuesta explícitamente, escribe **/automejora** seguido del cambio.
 
@@ -32,15 +32,34 @@ ollama pull qwen3.5:4b-q4_K_M
 - Abre **⋯** junto a un chat para renombrarlo o cerrarlo. También puedes usar los controles de la cabecera. Recupera los chats cerrados en **Archivados**. Si falla un envío, **Volver a editar** recupera el mensaje sin reemplazar un borrador existente.
 
 - **Enter** envía. **Mayús + Enter** crea otra línea. Puedes mantener cuatro tareas en curso, con una generación local cada vez para limitar el uso de memoria. Mantén la pestaña abierta mientras trabajas.
-- **Auto** usa Qwen 9B con 4B de respaldo. **Potencia** habilita razonamiento local y una salida mayor. En chats con una clave opcional de OpenRouter, Potencia prioriza la nube y Auto lo hace ante tareas complejas. GitHub, Internet, carpetas y automejora procesan el contenido con IA local. NVIDIA NIM no está integrado.
 - El indicador estima los tokens de los mensajes visibles válidos a razón de tres caracteres por token. **S** empieza en cero, **M** en 2048, **L** en 4096 y **XL** en 8192. En XL conviene empezar otra conversación. La ventana efectiva de 8192 o 16384 incluye también instrucciones, fuentes y espacio para responder. Puede compactarse antes de XL.
 - **GitHub** acepta un perfil o la URL de un repositorio. Selecciona un archivo o pide «Analiza a fondo el código y prioriza mejoras con pruebas». Se revisan fragmentos de hasta 18 archivos compatibles por grupos, con enlaces a la revisión consultada. El índice puede ser parcial. No se ejecuta el proyecto ni se verifica la disponibilidad de sus servicios. Para repositorios privados se requiere GitHub CLI autenticado y activar la opción correspondiente.
 - **Internet** consulta fuentes públicas o una URL. Las búsquedas y rutas se envían a los servicios consultados. Evita información confidencial.
 - **Automejora** permite pedir cambios en la interfaz HTML, CSS y JavaScript. Revisa el código antes de probarlo. Los controles automáticos no garantizan la seguridad del código generado. Confirma la prueba antes de 60 segundos o vuelve a la interfaz anterior. También puedes usar **Restaurar-interfaz.cmd**.
 
+## Proveedores opcionales en la versión 0.0.4
+
+La instalación funciona sin claves. Para configurar una cuenta, abre **Ajustes y actualizaciones → Modelos y proveedores**, pulsa **Obtener clave**, comprueba el plan gratuito y conecta la clave en su tarjeta. Usa **Probar** para verificar una respuesta real con un mensaje breve. Se consume cuota. Las claves quedan en memoria del servidor y desaparecen al cerrarlo. No las pegues en el chat.
+
+| Orden | Proveedor | Modelos permitidos |
+| --- | --- | --- |
+| 1 | [OpenRouter](https://openrouter.ai/keys) | z-ai/glm-5.3:free y openrouter/free |
+| 2 | [Google AI Studio](https://aistudio.google.com/apikey) | gemini-3.8-flash |
+| 3 | [NVIDIA NIM](https://build.nvidia.com/) | moonshotai/kimi-k2.6 |
+| 4 | [Groq](https://console.groq.com/keys) | openai/gpt-oss-120b y openai/gpt-oss-20b |
+
+OpenRouter recibe un precio máximo de cero por solicitud y por tokens de entrada y salida. En los demás proveedores, el acceso gratuito depende de la cuenta y de la disponibilidad del modelo. **Utiliza solo cuentas o proyectos sin facturación habilitada**. La aplicación no puede verificar el plan mediante una clave ni impedir cargos si conectas una cuenta de pago. Si una respuesta informa de un coste positivo, se desconecta esa cuenta. Este control es posterior a la petición.
+
+- Marca **Nube** junto al modelo en el chat y la fuente que quieras autorizar. La autorización se reinicia al recargar la interfaz. Cambiar de proveedor puede compartir la misma petición con varias cuentas durante el relevo. Desconecta las que no quieras usar. Para limitarte a un proveedor, conecta solo ese.
+- Cada turno con GitHub, carpeta local, Internet o Automejora necesita además una confirmación de escritorio. Puede incluir código privado, comentarios, resultados de herramientas y propuestas. El historial que se comparte se limita a mensajes marcados en el mismo contexto. Separa los proyectos confidenciales y evita compartir secretos. Consultar GitHub o Internet implica conexiones externas aunque se use inferencia local.
+- **Auto** da prioridad a Qwen 4B para peticiones breves y a 9B para las intermedias. En análisis, programación compleja y Automejora utiliza los proveedores autorizados por orden. **Potencia** prioriza la nube autorizada y permite razonamiento local. **Ahorro**, **Solo local** y los modelos elegidos explícitamente se procesan con Ollama. Los saludos de Automejora se resuelven en la aplicación.
+- Ante un fallo de proveedor o una cuota agotada se intenta otra opción y finalmente Ollama. En Ajustes puedes consultar actividad de sesión, tokens informados, peticiones, cuota comunicada y segundos hasta el siguiente intento. Las pausas son estimaciones cuando no existe Retry-After. Una tarea puede consumir varias peticiones. El nombre del modelo y los eventos se muestran en el chat.
+- Puedes descargar Qwen 2.5 Coder 7B desde Ajustes. Se añade al selector cuando Ollama confirma la instalación. Es opcional y requiere conexión a Internet y varios GB de espacio.
+
+
 ## Privacidad y pruebas
 
-Los chats y las preferencias se guardan en la carpeta data sin cifrado adicional. No compartas la URL de sesión, datos, claves, archivos .path ni copias de seguridad. Usa únicamente proyectos de confianza. Una clave opcional puede enviar conversaciones compatibles a OpenRouter. Las cuotas dependen del proveedor.
+Los chats y las preferencias se guardan en la carpeta data sin cifrado adicional. No compartas la URL de sesión, datos, claves, archivos .path ni copias de seguridad. Usa únicamente proyectos de confianza. Las cuotas dependen del proveedor.
 
 Ejecuta **Pruebas.cmd** desde una copia limpia. Para incluir unittest, define PYTHON_EXE con la ruta completa a Python. Las pruebas de enrutamiento y de GitHub usan respuestas simuladas. Para comprobar el arranque silencioso de los turnos ejecuta también `node --permission --allow-fs-read=* quiet-check.mjs`.
 

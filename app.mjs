@@ -1,3 +1,5 @@
+import {providers,dispatch,scopeFor,installCoder} from './providers.mjs'
+const pool=providers()
 import {jobs} from './jobs.mjs'
 import {manager} from './changes.mjs'
 import {intent,silenceReply,chatHelp,interaction,converse} from './intent.mjs'
@@ -23,11 +25,12 @@ async function info(detail=false){
  const models=running?(await(await fetch(local+'/api/tags',{redirect:'error',signal:AbortSignal.timeout(6000)})).json()).models.map(m=>m.name):[]
  let gpu='GPU · consulta Ajustes'
  if(detail)try{gpu=cmd('nvidia-smi',['--query-gpu=name,memory.used,memory.total,utilization.gpu','--format=csv,noheader']).trim()}catch{}
- return {version:'0.0.3',desktop:!!process.connected,revision:versions.status(),models,running,gpu,gh:!!exe('gh'),rg:!!exe('rg')}
+ return {version:'0.0.4',providers:pool.list(),desktop:!!process.connected,revision:versions.status(),models,running,gpu,gh:!!exe('gh'),rg:!!exe('rg')}
 }
-export async function execute(d,notify,signal,ask=run){
+export async function execute(d,notify,signal,ask=run,cloud=pool){
  const emit=text=>{signal.throwIfAborted();notify({text})}
  if(d.action==='update')return update(emit)
+ if(d.action==='coder')return installCoder(notify,signal)
  if(d.action==='load'){
  emit('Conectando con GitHub')
  return gitReader(d.privateRepo,emit,signal).load(d.url)
@@ -39,17 +42,27 @@ export async function execute(d,notify,signal,ask=run){
   if(help&&!d.forceDraft){emit('Consultando controles de conversaciones');return {...help,conversation:true}}
  }
  const route=intent(d)
+ d={...d,key:null}
+ if(route==='code')d.selfCode=true
+ if(route==='custom')d.custom=true
+ if(d.share&&d.share===scopeFor(d)){
+  const context=JSON.stringify([d.share,d.repo||'',d.dir||'',!!d.privateRepo])
+  d.history=(d.history||[]).filter(m=>m.sharedContext===context)
+  if(d.share!=='chat')d.rules=''
+ }else d.share=''
  if(!d.selfCode&&route==='quiet'){emit('Comprobando el modo de inicio de AI Workspace');return silenceReply()}
  if(d.selfCode||route==='code'){
  const kind=interaction(d.prompt)
- if(kind!=='edit'&&!(kind==='talk'&&d.selfCode&&d.forceDraft===true))return converse(d,kind,ask,notify,signal)
- emit('Modo de desarrollo local · solo interfaz')
- return versions.draft(d.prompt,opts=>ask({...opts,notify,signal}),emit,signal,d.chatId,(d.history||[]).filter(m=>m.role==='user'&&m.selfCode&&!m.conversation).slice(-2).map(m=>String(m.content).slice(0,230)).join('\n'))
+ const propose=dispatch(cloud,d,ask,notify,signal,true)
+ if(kind!=='edit'&&!(kind==='talk'&&d.selfCode&&d.forceDraft===true))return converse(d,kind,propose,notify,signal)
+ emit('Automejora · solo interfaz')
+ return versions.draft(d.prompt,propose,emit,signal,d.chatId,(d.history||[]).filter(m=>m.role==='user'&&m.selfCode&&!m.conversation).slice(-2).map(m=>String(m.content).slice(0,230)).join('\n'))
  }
  if(route==='custom')d={...d,custom:true,key:null}
  const {ctx,complex,key}=choose(d)
- const call=opts=>ask({...opts,ctx,complex,key,signal,notify})
- if(d.profile==='auto')emit(complex?(key?'Auto · consulta compleja con respaldo local':'Auto · análisis local con 9B y respaldo 4B'):'Auto · prioridad al modelo local')
+ const invoke=dispatch(cloud,d,ask,notify,signal,complex)
+ const call=opts=>invoke({...opts,ctx})
+ if(d.profile==='auto')emit(complex?(d.share?'Auto · proveedores autorizados y respaldo local':'Auto · análisis local con 9B y respaldo 4B'):d.prompt.length<=100?'Auto · consulta breve, prioridad a 4B':'Auto · prioridad a 9B')
  if(d.custom){
  emit('Preparando cambios de configuración')
  let change
@@ -132,6 +145,9 @@ export const server=http.createServer(async(req,res)=>{
  for await(const part of req){b+=part;if(b.length>8000000)throw Error('Chat demasiado largo. Abre otro.')}
  const d=JSON.parse(b)
  switch(req.url){
+ case '/providers':return reply(pool.list())
+ case '/providers/configure':if(tasks.size&&!d.remove)throw Error('Espera a que terminen las tareas para conectar otra cuenta.');return reply(pool.configure(d))
+ case '/providers/test':return reply(await pool.test(d.id))
  case '/self/status':return reply(versions.status())
  case '/self/apply':if(tasks.size)throw Error('Espera al final de la tarea.');return reply(versions.apply(d.id,d.chatId))
  case '/self/confirm':return reply(versions.confirm(d.id))
@@ -183,8 +199,8 @@ export const server=http.createServer(async(req,res)=>{
  case '/run':break
  default:throw Error('Petición no válida')
  }
- if(versions.status().trial&&d.action==='update')throw Error('Confirma primero la interfaz de prueba.')
- const job=tasks.begin(d.chatId||'legacy',d.action==='update')
+ if(versions.status().trial&&['update','coder'].includes(d.action))throw Error('Confirma primero la interfaz de prueba.')
+ const job=tasks.begin(d.chatId||'legacy',['update','coder'].includes(d.action))
  const controller=job.controller
  res.writeHead(200,{'Content-Type':'application/x-ndjson; charset=utf-8'})
  res.on('close',()=>{if(!res.writableEnded)controller.abort()})
@@ -193,6 +209,11 @@ export const server=http.createServer(async(req,res)=>{
  pending.delete(d.chatId)
  send({text:'Petición recibida'})
 
+ if(d.share&&d.share===scopeFor(d)&&['private','folder','code','github','web'].includes(d.share)){
+  if(!process.connected||waiting)throw Error('Autoriza la consulta en la edición de escritorio o usa IA local.')
+  const targets=pool.list().filter(x=>x.configured).map(x=>x.name).join(', ')
+  if(!targets||!await confirmDesktop('Autorizar este turno','Enviar información a '+targets+'?',(d.dir?'Carpeta '+d.dir:d.repo?'Repositorio '+d.repo:d.web?'Contenido web':'Código de AI Workspace')+'. Se pueden enviar fragmentos, mensajes compartidos y resultados de herramientas. Usa solo cuentas sin facturación.'))throw Error('Envío externo cancelado.')
+ }
  const result=await execute(d,send,controller.signal)
  controller.signal.throwIfAborted()
  send({result})

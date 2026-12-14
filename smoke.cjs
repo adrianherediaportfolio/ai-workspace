@@ -48,6 +48,27 @@ setImmediate(async()=>{
  els.url.value='a/b';await els.load.onclick();assert(els.summary.textContent.includes('abcd'))
  els.improve.onclick();assert.equal(els.source.value,'code');els.source.value='custom';els.prompt.value='cambia el color';await els.send.onclick();assert(els.preview.open)
  await els.apply.onclick();assert.equal(prefs.color,'#fedcba')
+ const calls=[];let connected=false
+ const original=ctx.fetch
+ ctx.confirm=()=>true
+ ctx.fetch=async(u,o)=>{
+  const data=JSON.parse(o.body)
+  if(u.startsWith('/providers')){
+   if(u.endsWith('configure'))connected=!data.remove
+   return Response.json([{id:'groq',name:'Groq',link:'https://console.groq.com/keys',models:['test'],configured:connected,calls:0,tokens:0,remaining:null,status:'test'}])
+  }
+  if(u==='/run')calls.push(data)
+  return original(u,o)
+ }
+ els.new.onclick();await ctx.panel()
+ const card=els.providerCards.children[0];card.children[4].children[0].checked=true
+ card.children[5].children[0].value='dummy-token'
+ await card.children[5].children[1].onclick()
+ assert(connected);assert(!els.cloudOpt.hidden);assert(!els.cloud.checked)
+ els.cloud.checked=true;els.cloud.onchange();els.prompt.value='Analiza un algoritmo';await els.send.onclick()
+ assert.equal(calls.at(-1).share,'chat');assert(!JSON.stringify([calls,rows]).includes('dummy-token'))
+ els.new.onclick();assert(!els.cloud.checked)
+ els.profile.value='local';els.profile.onchange();assert(els.cloudOpt.hidden)
  console.log('UI simulation OK',sends)
 })
 

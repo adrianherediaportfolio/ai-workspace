@@ -104,8 +104,8 @@ function updateBar(){
  const j=jobs.get(chat.id)
  $('activity').hidden=!j
  $('pendingRow').hidden=!proposals.has(chat.id)
- for(const id of ['source','profile','folder','private','web','url','load','repos','focus','send','improve','archive','rename','prompt'])$(id).disabled=!!j
- $('exit').disabled=$('update').disabled=$('upgrade').disabled=$('backVersion').disabled=$('restart').disabled=jobs.size>0
+ for(const id of ['source','profile','cloud','folder','private','web','url','load','repos','focus','send','improve','archive','rename','prompt'])$(id).disabled=!!j
+ $('getCoder').disabled=$('exit').disabled=$('update').disabled=$('upgrade').disabled=$('backVersion').disabled=$('restart').disabled=jobs.size>0
  if(!j)return
  $('stage').textContent=j.stage
  $('elapsed').textContent=Math.floor((performance.now()-j.start)/1000)+' s'
@@ -236,8 +236,8 @@ function source(value){
  $('prompt').placeholder=value==='code'?'Describe el cambio que quieres en AI Workspace…':'¿En qué trabajamos hoy?'
  $('improve').textContent=value==='code'?'✧ Automejora activa':'✧ Automejora'
  for(const id of ['github','folder','web'])$(id).hidden=value!==id
- $('hint').textContent=({chat:'',folder:'Solo en tu equipo. Los cambios requieren aprobación.',web:'Busca en Wikipedia, GitHub y Stack Overflow o lee enlaces públicos. Escribe arriba solo la consulta que quieras enviar.',github:'Se consultan rutas y fragmentos del repositorio. Análisis local.',code:'Puedes preguntar o pedir un cambio. Escribe /automejora antes de tu petición para preparar una propuesta.',custom:'Pide un botón con un prompt reutilizable, color, tamaño de letra, modelo predeterminado o instrucciones.'})[value]
- $('privacy').textContent=value==='web'||value==='github'?'Internet · IA local':value==='chat'&&$('key').value&&['auto','save','power'].includes($('profile').value)&&!chat.restricted?'Nube habilitada':'IA local'
+ $('hint').textContent=({chat:'',folder:'Los cambios requieren aprobación. Comparte solo carpetas de confianza.',web:'Busca en Wikipedia, GitHub y Stack Overflow o lee enlaces públicos. Escribe arriba solo la consulta que quieras enviar.',github:'Se consultan rutas y fragmentos del repositorio.',code:'Puedes preguntar o pedir un cambio. Escribe /automejora antes de tu petición para preparar una propuesta.',custom:'Pide un botón con un prompt reutilizable, color, tamaño de letra, modelo predeterminado o instrucciones.'})[value]
+ privacy()
 }
 function hero(){
  const el=node('div','','hero');el.append(node('span','◈','brand'),node('h1',chat.kind==='code'?'¿Qué quieres cambiar en AI Workspace?':'¿En qué trabajamos hoy?'))
@@ -258,7 +258,7 @@ $('newCode').onclick=()=>fresh(true)
 $('toggle').onclick=()=>$('rail').hidden=!$('rail').hidden
 $('filter').oninput=renderList
 $('source').onchange=()=>{source($('source').value);if(!chat.items.length){$('thread').replaceChildren();hero()}renderList()}
-$('profile').onchange=$('key').oninput=()=>source($('source').value)
+$('profile').onchange=()=>source($('source').value)
 let editingChat
 async function editChat(id){
  if(jobs.has(id))return
@@ -322,7 +322,81 @@ $('archived').onclick=async()=>{
 
 $('exit').onclick=async()=>{await api('exit');sessionStorage.removeItem('aw');document.body.textContent='Servidor cerrado. Abre AI Workspace desde el escritorio.'}
 $('improve').onclick=()=>{source('code');if(!chat.items.length){$('thread').replaceChildren();hero()}renderList();$('prompt').focus()}
-$('manage').onclick=()=>{$('settings').showModal();diagnose(true)}
+let connectedProviders=[],isDesktop=false
+const consent=new Set()
+function sharingScope(kind){
+ return kind==='github'&&$('private').checked?'private':kind
+}
+function scopeKey(kind){
+ return JSON.stringify([chat.id,sharingScope(kind),kind==='github'?chat.repo:'',kind==='folder'?$('folder').value.trim():''])
+}
+function cloudReady(kind){
+ return connectedProviders.length>0&&['auto','power'].includes($('profile').value)&&kind!=='custom'&&(isDesktop||kind==='chat')
+}
+function privacy(){
+ if(!chat)return
+ const kind=$('source').value
+ const can=cloudReady(kind)
+ $('cloudOpt').hidden=!can
+ $('cloud').checked=can&&consent.has(scopeKey(kind))
+ $('privacy').textContent=$('cloud').checked?'Local + nube':kind==='web'||kind==='github'?'Internet · IA local':'IA local'
+}
+$('cloud').onchange=()=>{
+ const id=scopeKey($('source').value)
+ if($('cloud').checked&&cloudReady($('source').value)){
+  if(confirm('¿Permitir el envío a '+connectedProviders.join(', ')+' en este chat y fuente? Puede incluir tus mensajes, instrucciones y fragmentos de código. Usa solo cuentas gratuitas sin facturación.'))consent.add(id)
+ }else consent.delete(id)
+ privacy()
+}
+$('folder').oninput=privacy
+function activeProviders(rows){
+ const names=rows.filter(p=>p.configured).map(p=>p.name)
+ if(names.join()!==connectedProviders.join())consent.clear()
+ connectedProviders=names
+ privacy()
+}
+async function panel(action='providers',body={}){
+ const label=$('providerStatus')
+ label.textContent=action.endsWith('test')?'Probando conexión…':'Consultando estado…'
+ try{
+  const rows=await api(action,body)
+  activeProviders(rows)
+  $('providerCards').replaceChildren()
+  for(const p of rows){
+   const card=node('section','','providerCard'),top=node('div','','row')
+   const link=node('a','Obtener clave ↗')
+   link.href=p.link;link.target='_blank';link.rel='noopener noreferrer'
+   top.append(node('strong',p.name),node('span','','space'),link)
+   const status=node('div',p.status+(p.wait?' · reintento en '+p.wait+' s':''))
+   const used=node('small',p.calls+' consultas · '+p.tokens.toLocaleString('es-ES')+' tokens registrados'+(p.remaining==null?' · cuota no comunicada':' · '+p.remaining+' consultas restantes en la ventana indicada'))
+   card.append(top,node('small',p.models.join(' → ')),status,used)
+   const buttons=node('div','','row')
+   if(p.configured){
+    const test=node('button','Probar'),remove=node('button','Desconectar')
+    test.onclick=async()=>{test.disabled=true;try{await panel('providers/test',{id:p.id})}finally{test.disabled=false}}
+    remove.onclick=()=>panel('providers/configure',{id:p.id,remove:true})
+    buttons.append(test,remove)
+   }else{
+    const input=node('input'),check=node('input'),terms=node('label'),add=node('button','Conectar','primary')
+    input.type='password';input.autocomplete='off';input.placeholder='Clave de '+p.name
+    check.type='checkbox';terms.append(check,document.createTextNode(' Uso una cuenta gratuita sin facturación'))
+    add.onclick=async()=>{
+     if(!check.checked||!input.value.trim()){label.textContent='Introduce una clave y confirma el plan gratuito.';input.focus();return}
+     const secret=input.value.trim();input.value='';consent.clear()
+     await panel('providers/configure',{id:p.id,secret,freeOnly:true})
+    }
+    card.append(terms);buttons.append(input,add)
+   }
+   card.append(buttons);$('providerCards').append(card)
+  }
+  label.textContent=' · '+connectedProviders.length+' configurados'
+ }catch(e){label.textContent=e.message}
+}
+$('refreshProviders').onclick=()=>panel()
+$('settings').onclose=()=>$('providerCards').replaceChildren()
+
+
+$('manage').onclick=()=>{$('settings').showModal();diagnose(true);panel()}
 async function desktop(action){
  const msg=$('settingsMsg')
  if(jobs.size||proposals.size||[...drafts.values()].some(d=>d.prompt)||$('prompt').value.trim())return msg.textContent='Termina las tareas, guarda los borradores y revisa las propuestas antes de continuar.'
@@ -354,6 +428,7 @@ $('undo').onclick=async()=>{try{prefs=await api('prefs',{undo:true});style();$('
 $('restart').onclick=async()=>{ $('restart').disabled=true;try{const d=await api('start');$('settingsMsg').textContent=d.running?'Ollama activo.':'No se pudo iniciar Ollama.';await diagnose(true)}finally{$('restart').disabled=false} }
 async function diagnose(detail=false){
  const d=await api('info',{detail})
+ isDesktop=!!d.desktop;activeProviders(d.providers||[]);$('coderOption').hidden=!d.models.includes('qwen2.5-coder:7b');$('getCoder').hidden=!$('coderOption').hidden
  $('upgrade').disabled=$('publish').disabled=!d.desktop||jobs.size>0
  $('status').textContent=d.running?'● Ollama activo':'○ Ollama en espera'
  $('diagnostic').textContent=['AI Workspace '+d.version+(d.revision?' · '+d.revision.version.slice(0,8):''),d.revision?.reason||'',d.gpu,...d.models,'GitHub CLI '+(d.gh?'disponible':'pendiente'),'ripgrep '+(d.rg?'disponible':'pendiente')].join('\n')
@@ -361,7 +436,7 @@ async function diagnose(detail=false){
 function resetRepo(){
  chat.repo='';chat.focus='';$('focus').hidden=true;$('summary').textContent=''
 }
-$('url').oninput=$('private').onchange=()=>{resetRepo();$('repos').hidden=true}
+$('url').oninput=$('private').onchange=()=>{resetRepo();privacy();$('repos').hidden=true}
 async function load(url,fromList=false){
  const c=chat
  if(jobs.has(c.id))return
@@ -388,7 +463,12 @@ async function load(url,fromList=false){
 }
 $('load').onclick=()=>load($('url').value)
 $('repos').onchange=()=>{if($('repos').value)load($('repos').value,true)}
-$('private').onchange=()=>{resetRepo();$('repos').hidden=true}
+
+$('getCoder').onclick=async()=>{
+ if(jobs.size||!confirm('¿Descargar Qwen 2.5 Coder 7B con Ollama? Necesitarás unos 5 GB de espacio y conexión a Internet.'))return
+ $('settings').close();const c=chat,j=begin(c,'coder');let msg
+ try{msg=(await api('run',{chatId:c.id,action:'coder'},j)).answer;await diagnose()}catch(e){msg=e.message}finally{finish(c,j,msg)}
+}
 $('update').onclick=async()=>{
  if(!confirm('¿Comprobar e instalar actualizaciones de Ollama, GitHub CLI y ripgrep? La descarga puede superar 1 GB.'))return
  $('settings').close()
@@ -444,24 +524,26 @@ $('send').onclick=async()=>{
  if(kind==='github'&&!c.repo)return notice('Carga primero un repositorio.')
  if(kind==='web'&&!$('web').value.trim())return notice('Escribe arriba las palabras clave o la URL que quieres consultar.')
  if(kind==='folder'&&!$('folder').value.trim())return notice('Introduce la ruta local del proyecto.')
- if(kind!=='chat'||!$('key').value||['local','4b','9b'].includes($('profile').value))c.restricted=true
+ const share=cloudReady(kind)&&consent.has(scopeKey(kind))?sharingScope(kind):''
+ c.restricted=!share
  c.dir=kind==='folder'?$('folder').value.trim():''
  if(kind!=='github')resetRepo()
- c.privateRepo=$('private').checked;c.focus=c.repo?$('focus').value:''
- const history=c.items.filter(x=>!x.failed).slice(-30).map(({role,content,selfCode,conversation})=>({role,content,selfCode,conversation}))
- const args={chatId:c.id,forceDraft,restricted:c.restricted,prompt,history,profile:$('profile').value,repo:c.repo,dir:c.dir,privateRepo:c.privateRepo,focus:c.focus,web:kind==='web',query:$('web').value.trim(),selfCode:kind==='code',custom:kind==='custom',rules:prefs.instructions,key:c.restricted?'':$('key').value.trim()}
+ c.privateRepo=kind==='github'&&$('private').checked;c.focus=c.repo?$('focus').value:''
+ const sharedContext=share?JSON.stringify([share,c.repo||'',c.dir||'',!!c.privateRepo]):''
+ const history=c.items.filter(x=>!x.failed).slice(-30).map(({role,content,selfCode,conversation,sharedContext})=>({role,content,selfCode,conversation,sharedContext}))
+ const args={chatId:c.id,forceDraft,restricted:c.restricted,prompt,history,profile:$('profile').value,repo:c.repo,dir:c.dir,privateRepo:c.privateRepo,focus:c.focus,web:kind==='web',query:$('web').value.trim(),selfCode:kind==='code',custom:kind==='custom',rules:prefs.instructions,share}
  if(!c.items.length){
  $('thread').replaceChildren()
  if(['Nuevo chat','Nueva automejora'].includes(c.title))$('title').textContent=c.title=(c.repo?c.repo.split('/')[1]+' · ':'')+prompt.slice(0,58)
  }
- const user={role:'user',content:prompt,selfCode:kind==='code'}
+ const user={role:'user',sharedContext,content:prompt,selfCode:kind==='code'}
  c.items.push(user);showItem(user);$('prompt').value='';remember();c.time=Date.now()
  const j=begin(c,'turn')
  j.live=showItem({role:'assistant'});end()
  let d,failed=false,error=''
  try{d=await api('run',args,j)}catch(e){failed=true;user.failed=true;d={answer:j.text?j.text+'\n\n**Respuesta parcial** · '+e.message:e.message}}
  user.conversation=!!d.conversation
- const item={role:'assistant',canDraft:!!d.canDraft,content:d.answer,chatActions:!!d.chatActions,events:j.events,links:d.links,stats:j.stats,failed}
+ const item={role:'assistant',sharedContext,canDraft:!!d.canDraft,content:d.answer,chatActions:!!d.chatActions,events:j.events,links:d.links,stats:j.stats,failed}
  c.items.push(item)
  if(d.change||d.patch){c.restricted=true;if(d.patch)c.kind='code'}
  if(d.change||d.proposal||d.patch)proposals.set(c.id,d)

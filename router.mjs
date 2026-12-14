@@ -2,6 +2,7 @@ import {gpuSlot} from './jobs.mjs'
 const reserve=gpuSlot()
 import {setTimeout as wait} from 'node:timers/promises'
 export const local='http://127.0.0.1:11439'
+export const coder='qwen2.5-coder:7b'
 export const small='qwen3.5:4b-q4_K_M', big='qwen3.5:9b-q4_K_M', free='openrouter/free'
 const remote='https://openrouter.ai/api/v1/chat/completions'
 export function chain(mode,key,complex){
@@ -13,6 +14,7 @@ export function chain(mode,key,complex){
  case 'local': return [big,small]
  case '4b': return [small]
  case '9b': return [big]
+ case 'coder': return [coder]
  default: throw Error('Perfil desconocido')
  }
 }
@@ -68,7 +70,7 @@ export function router(send=fetch,now=Date.now,sleep=wait){
  return m
  })
  if(cloud) Object.assign(body,{max_tokens:mode==='power'?4096:1800,provider:{data_collection:'deny',require_parameters:true,max_price:{prompt:0,completion:0,request:0}}})
-  else Object.assign(body,{...(format?{format}:{}),think:mode==='power',options:{num_ctx:ctx,num_predict:Math.min(Math.floor(ctx*0.35),mode==='power'?5200:3600),temperature:0.2},keep_alive:'10m'})
+  else Object.assign(body,{...(format?{format}:{}),...(model===coder?{}:{think:mode==='power'}),options:{num_ctx:ctx,num_predict:Math.min(Math.floor(ctx*0.35),mode==='power'?5200:3600),temperature:0.2},keep_alive:'10m'})
   for(let n=0;n<3;n++){
    let response,started,sent=false,release
    try{

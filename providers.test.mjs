@@ -1,0 +1,117 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {providers,dispatch,scopeFor,installCoder} from './providers.mjs'
+import {execute} from './app.mjs'
+import {router,local,small,big,coder} from './router.mjs'
+const ids=['openrouter','gemini','nvidia','groq']
+const messages=[{role:'system',content:'ES'},{role:'user',content:'Analiza el código'}]
+const signal=new AbortController().signal
+const opts={mode:'auto',messages,signal}
+const ok=(content='ok',model='test',extra={})=>Response.json({model,usage:{prompt_tokens:7,completion_tokens:3},choices:[{finish_reason:'stop',message:{content,...extra}}]},{headers:{'x-ratelimit-remaining-requests':'42'}})
+function poolWith(send,selected=ids,now){
+ const pool=providers(send,now)
+ for(const id of selected)pool.configure({id,secret:'example-'+id,freeOnly:true})
+ return pool
+}
+test('sin confirmación no hay alta y la lista nunca incluye la clave',async()=>{
+ const p=providers(assert.fail)
+ assert.throws(()=>p.configure({id:'groq',secret:'example-groq'}))
+ assert.throws(()=>p.configure({id:'other',secret:'example-test',freeOnly:true}))
+ p.configure({id:'groq',secret:'example-groq',freeOnly:true})
+ assert(!JSON.stringify(p.list()).includes('example-groq'))
+ p.configure({id:'groq',remove:true})
+ assert.equal(await p.remote(opts),null)
+})
+test('cuatro proveedores en orden, clave separada, coste cero y cuota',async()=>{
+ const calls=[],events=[]
+ const p=poolWith(async(url,o)=>{
+  calls.push([url,o.headers.Authorization,JSON.parse(o.body),o.redirect])
+  return calls.length===4?ok():new Response('',{status:429,headers:{'Retry-After':'60'}})
+ })
+ const r=await p.remote({...opts,notify:e=>events.push(e)})
+ assert.deepEqual(calls.map(c=>new URL(c[0]).hostname),['openrouter.ai','generativelanguage.googleapis.com','integrate.api.nvidia.com','api.groq.com'])
+ assert.deepEqual(calls.map(c=>c[1]),ids.map(id=>'Bearer example-'+id))
+ assert.deepEqual(calls.map(c=>c[2].model),['z-ai/glm-5.3:free','gemini-3.8-flash','moonshotai/kimi-k2.6','openai/gpt-oss-120b'])
+ assert(calls.every(c=>c[3]==='error'))
+ assert.deepEqual(calls[0][2].provider.max_price,{prompt:0,completion:0,request:0})
+ assert.match(r.model,/Groq/);assert.equal(p.list()[3].remaining,42);assert.equal(p.list()[3].tokens,10)
+ assert(!JSON.stringify(events).includes('example-'))
+})
+test('si desaparece un modelo se elige únicamente otra ruta permitida',async()=>{
+ const hits=[]
+ const p=poolWith(async(u,o)=>{hits.push(JSON.parse(o.body).model);return hits.length===1?new Response('',{status:404}):ok('bien','engine:free')},['openrouter'])
+ const r=await p.remote(opts)
+ assert.deepEqual(hits,['z-ai/glm-5.3:free','openrouter/free'])
+ assert.match(r.model,/engine:free/)
+})
+test('agotamiento, espera y recuperación sin bucle',async()=>{
+ let time=100,n=0
+ const p=poolWith(async()=>++n===1?new Response('',{status:429,headers:{'retry-after':'90'}}):ok(),['groq'],()=>time)
+ const call=dispatch(p,{share:'chat',profile:'auto',prompt:'analiza'},()=>big,()=>{},signal,true)
+ assert.equal(await call(opts),big);assert.equal(await call(opts),big);assert.equal(n,1)
+ time+=90000;assert.match((await call(opts)).model,/Groq/);assert.equal(n,2)
+})
+test('sin autorización, fuente distinta, ahorro y perfiles locales nunca se envía al proveedor',async()=>{
+ let calls=0
+ const p=poolWith(async()=>{calls++;return ok()})
+ for(const d of [{},{repo:'a/b',share:'chat'},{repo:'a/b',privateRepo:true,share:'github'},{dir:'test',share:'private'},{selfCode:true,share:'chat'},...['local','save','9b','4b','coder'].map(profile=>({profile,share:'chat'}))]){
+  const run=dispatch(p,{profile:'auto',prompt:'tarea',...d},o=>o.key,()=>{},signal,true)
+  assert.equal(await run(opts),null)
+ }
+ assert.equal(calls,0);assert.equal(scopeFor({profile:'power',privateRepo:true,repo:'a/b'}),'private')
+})
+test('Auto usa 4B para un saludo, 9B para texto intermedio y Potencia habilita nube solo con permiso',async()=>{
+ const models=[]
+ const ask=router(async(u,o)=>{models.push(JSON.parse(o.body).model);return Response.json({message:{content:'ok'}})})
+ const p=poolWith(async()=>ok(),['gemini'])
+ for(const prompt of ['Hola','x'.repeat(180)])await execute({profile:'auto',share:'chat',prompt},()=>{},signal,ask,p)
+ assert.deepEqual(models,[small,big])
+ const r=await execute({profile:'power',share:'chat',prompt:'hola'},()=>{},signal,ask,p)
+ assert.match(r.trace.at(-1),/Google/)
+})
+test('el historial de otras fuentes y los mensajes locales no se envían',async()=>{
+ let sent
+ const p=poolWith(async(u,o)=>{sent=o.body;return ok()},['gemini'])
+ const history=[{role:'user',content:'dato privado'},{role:'user',content:'otra fuente',sharedContext:'["private","a/b","",true]'},{role:'user',content:'contexto permitido',sharedContext:'["chat","","",false]'}]
+ await execute({prompt:'Analiza este código',history,profile:'auto',share:'chat'},()=>{},signal,assert.fail,p)
+ assert(!sent.includes('dato privado'));assert(!sent.includes('otra fuente'));assert(sent.includes('contexto permitido'))
+})
+test('automejora con nube exige JSON y conserva la revisión del cambio',async()=>{
+ const calls=[]
+ const p=poolWith(async(u,o)=>{
+  calls.push(JSON.parse(o.body))
+  if(calls.length===1)return ok('JSON inválido')
+  return ok(JSON.stringify({summary:'Fuente',edits:[{file:'style.css',find:'--size:16px',insert:'--size:17px'}]}))
+ },['gemini','groq'])
+ const r=await execute({profile:'auto',share:'code',selfCode:true,prompt:'Aumenta la letra a 17 px',chatId:'test-cloud'},()=>{},signal,assert.fail,p)
+ assert.equal(calls.length,2);assert.equal(calls[0].response_format.type,'json_object')
+ assert.equal(r.patch.blocks[0].insert,'--size:17px')
+})
+test('una llamada de herramienta se entrega al agente una sola vez',async()=>{
+ const p=poolWith(async()=>ok('','test',{tool_calls:[{id:'one',function:{name:'list',arguments:'{}'}}]}),['groq'])
+ const result=await p.remote({...opts,tools:[{type:'function',function:{name:'list'}}]})
+ assert.deepEqual(result.message.tool_calls[0].function.arguments,{})
+})
+test('si falla la autenticación, se evita repetir peticiones y se vuelve al equipo',async()=>{
+ const p=poolWith(async()=>new Response('',{status:401}))
+ const r=await dispatch(p,{profile:'power',share:'chat'},()=>big,()=>{},signal,true)(opts)
+ assert.equal(r,big);assert(p.list().every(x=>x.calls===1&&x.wait>0))
+})
+test('cancelar no activa otro proveedor ni Ollama',async()=>{
+ const c=new AbortController()
+ const p=poolWith(async()=>{c.abort();return ok()})
+ await assert.rejects(dispatch(p,{profile:'power',share:'chat'},assert.fail,()=>{},c.signal,true)(opts),{name:'AbortError'})
+ assert.equal(p.list().reduce((n,x)=>n+x.calls,0),1)
+})
+test('prueba de conexión aislada y desconexión ante coste informado',async()=>{
+ const p=poolWith(async()=>Response.json({usage:{cost:0.01}}))
+ const list=await p.test('nvidia')
+ assert(!list[2].configured);assert.equal(list[2].calls,1);assert.equal(list[0].calls,0)
+})
+test('descarga de Coder limitada al modelo previsto y al servidor local',async()=>{
+ let seen
+ const r=await installCoder(()=>{},signal,async(u,o)=>{seen=[u,JSON.parse(o.body).model];return new Response('{"status":"success"}\n')})
+ assert.deepEqual(seen,[local+'/api/pull',coder]);assert(r.answer.includes('7B'))
+ await assert.rejects(installCoder(()=>{},signal,async()=>new Response('{"status":"pulling"}')))
+})
+
