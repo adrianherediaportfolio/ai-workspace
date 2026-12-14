@@ -22,7 +22,7 @@ function start(){
   if(/^https:\/\//i.test(url))shell.openExternal(url).catch(()=>{})
   return {action:'deny'}
  })
- wc.on('will-navigate',(e,url)=>{if(url!=='http://127.0.0.1:11452/')e.preventDefault()})
+ wc.on('will-navigate',e=>e.preventDefault())
  wc.on('will-attach-webview',e=>e.preventDefault())
  win.on('close',e=>{
   if(closing)return
@@ -33,7 +33,7 @@ function start(){
  child=spawn(path.join(process.env.ProgramFiles,'nodejs','node.exe'),['app.mjs','--desktop'],{cwd:__dirname,windowsHide:true,stdio:['ignore','ignore','ignore','ipc']})
  child.on('error',fatal)
  child.on('message',async msg=>{
-  if(msg.url&&/^http:\/\/127\.0\.0\.1:11452\/#[a-f0-9]{64}$/.test(msg.url)){
+  if(!opened&&msg.url&&/^http:\/\/127\.0\.0\.1:[1-9]\d{0,4}\/#[a-f0-9]{64}$/.test(msg.url)&&Number(msg.url.split(':')[2].split('/')[0])<=65535){
    opened=true
    try{await win.loadURL(msg.url)}catch(e){if(!closing)fatal(e)}
   }
@@ -46,7 +46,7 @@ function start(){
  })
  child.on('exit',code=>{
   closing=true
-  if(!opened||code)dialog.showErrorBox('AI Workspace','No se pudo mantener el servidor. Cierra la versión anterior con Cerrar servidor y vuelve a abrir la aplicación.')
+  if(!opened||code)dialog.showErrorBox('AI Workspace','No se pudo mantener el servidor local de escritorio. Comprueba la instalación de Node.js.')
   if(relaunch)app.relaunch()
   app.quit()
  })

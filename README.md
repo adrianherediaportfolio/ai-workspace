@@ -4,7 +4,7 @@ Asistente de programación para Windows con sesiones locales, lectura de GitHub 
 
 ## Migrar desde la versión portátil 2.x
 
-En la aplicación anterior pulsa **Cerrar servidor**. Desde una copia limpia del código ejecuta **node migrate.cjs** con Node.js 24 para Windows. Se crea AI-Workspace-Desktop junto a AI-Workspace-2-Portable, se copian las conversaciones y preferencias y se reutilizan las rutas de las herramientas instaladas. Conserva la instalación anterior porque contiene herramientas que se comparten. Las modificaciones de interfaz de la versión antigua permanecen en la copia original. Si falla la descarga, repite el comando. La copia de datos solo se realiza la primera vez.
+Espera a que se guarden las respuestas pendientes. La aplicación anterior puede seguir abierta durante la copia. Los cambios posteriores no se sincronizan entre ambas carpetas. Desde una copia limpia del código ejecuta **node migrate.cjs** con Node.js 24 para Windows. Se crea AI-Workspace-Desktop junto a AI-Workspace-2-Portable, se copian las conversaciones y preferencias y se reutilizan las rutas de las herramientas instaladas. Conserva la instalación anterior porque contiene herramientas que se comparten. Las modificaciones de interfaz de la versión antigua permanecen en la copia original. Si falla la descarga, repite el comando. La copia de datos solo se realiza la primera vez.
 
 La aplicación usa Electron y requiere conexión a GitHub al instalarse. Mantén activas las protecciones de Windows. Si el sistema bloquea un componente, detén la instalación y comprueba su procedencia y firma.
 
@@ -18,7 +18,7 @@ ollama pull qwen3.5:9b-q4_K_M
 ollama pull qwen3.5:4b-q4_K_M
 ```
 
-3. Extrae el código en una carpeta propia y ejecuta **node desktop-install.cjs** desde ella. Requiere Node.js en Program Files. Descarga el motor Electron para Windows x64, verifica SHA-256 y crea el acceso directo **AI Workspace**. El chat abre una ventana independiente sin pestañas ni navegador externo. Para probar en navegador sigue disponible Abrir.cmd. La interfaz se sirve en 127.0.0.1, puerto 11452, y la instancia local de Ollama usa el puerto 11439.
+3. Extrae el código en una carpeta propia y ejecuta **node desktop-install.cjs** desde ella. Requiere Node.js en Program Files. Descarga el motor Electron para Windows x64, verifica SHA-256 y crea el acceso directo **AI Workspace**. El chat abre una ventana independiente sin pestañas ni navegador externo. Para probar en navegador sigue disponible Abrir.cmd. La interfaz usa 127.0.0.1 con un puerto libre en escritorio y el puerto 11452 en modo navegador, y la instancia local de Ollama usa el puerto 11439.
 4. Para salir pulsa **Cerrar servidor** o cierra la ventana de escritorio. En modo navegador, cerrar la pestaña deja el servidor activo.
 
 ## Actualización y contribuciones

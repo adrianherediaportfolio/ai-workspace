@@ -5,11 +5,7 @@ function prepare(home=os.homedir(),src=__dirname){
  if(!fs.existsSync(path.join(old,'app.mjs')))throw Error('No se encuentra la instalación portátil anterior.')
  const instance=path.join(old,'data','instance.json')
  if(fs.existsSync(instance)){
-  const {pid}=JSON.parse(fs.readFileSync(instance,'utf8'))
-  if(!Number.isSafeInteger(pid)||pid<=0)throw Error('Estado del servidor desconocido.')
-  let active=true
-  try{process.kill(pid,0)}catch(e){if(e.code==='ESRCH')active=false}
-  if(active)throw Error('Pulsa Cerrar servidor en la aplicación anterior. Si ya no puedes abrirla, guarda tu trabajo y reinicia Windows antes de repetir.')
+  console.log('La versión anterior puede seguir abierta. Se copiarán los chats ya guardados. La edición de escritorio usa un puerto independiente.')
  }
  if(fs.existsSync(dest)){
   if(!fs.existsSync(path.join(dest,'data','migration-complete'))||!fs.existsSync(path.join(dest,'desktop.cjs')))throw Error('La carpeta de destino ya existe. No se ha modificado.')

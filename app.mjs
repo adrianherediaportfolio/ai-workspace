@@ -11,7 +11,8 @@ import {choose,improve,gitReader,archive,update,writeJSON} from './control.mjs'
 import {agent} from './agent.mjs'
 import {research} from './web.mjs'
 export {agent}
-const port=11452,base='http://127.0.0.1:'+port,token=randomBytes(32).toString('hex')
+const port=process.connected&&process.argv.includes('--desktop')?0:11452,token=randomBytes(32).toString('hex')
+let base='http://127.0.0.1:'+port
 let run=router();const dataDir=path.join(root,'data')
 const versions=manager(root)
 const tasks=jobs(),pending=new Map()
@@ -195,10 +196,11 @@ if(process.argv[1]===import.meta.filename){
  const open=()=>cmd('powershell.exe',['-NoProfile','-Command','Start-Process ([Console]::In.ReadToEnd())'],{input:base+'/#'+token})
  server.on('error',()=>{process.exitCode=1;if(process.connected)process.disconnect()})
  server.listen(port,'127.0.0.1',async()=>{
+ base='http://127.0.0.1:'+server.address().port
  fs.mkdirSync(dataDir,{recursive:true})
  versions.recover()
- writeJSON(path.join(dataDir,'instance.json'),{pid:process.pid})
- server.on('close',()=>{try{fs.unlinkSync(path.join(dataDir,'instance.json'))}catch{}})
+ if(port!==0)writeJSON(path.join(dataDir,'instance.json'),{pid:process.pid})
+ if(port!==0)server.on('close',()=>{try{fs.unlinkSync(path.join(dataDir,'instance.json'))}catch{}})
  await start()
  if(process.connected)process.send({url:base+'/#'+token});else if(process.argv.includes('--desktop'))console.log(base+'/#'+token);else open()
  })
