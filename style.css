@@ -50,3 +50,5 @@ article.assistant{line-height:1.68;letter-spacing:.005em;padding:16px 3px 22px}
 .assistant>a{display:inline-block;margin:4px 5px 2px 0;padding:4px 9px;border-radius:8px;background:#202d2a;font-size:12px}
 #usage{font-weight:600;color:var(--a);cursor:help;font-variant-numeric:tabular-nums}
 .meta{flex-wrap:wrap}
+
+#prDialog{width:min(980px,94vw)}#publicDiff{max-height:52vh;background:#101316;padding:16px;overflow:auto}#settingsMsg{color:var(--a);font-size:14px;overflow-wrap:anywhere}

@@ -12,8 +12,14 @@ ollama pull qwen3.5:9b-q4_K_M
 ollama pull qwen3.5:4b-q4_K_M
 ```
 
-3. Descarga el código, extrae el ZIP en una carpeta de usuario y ejecuta **Abrir.cmd**. Con Node en su ruta estándar puedes usar **Abrir-sin-consola.vbs**. La aplicación inicia una instancia local de Ollama en el puerto 11439 y abre la interfaz en 127.0.0.1, puerto 11452.
-4. Para salir pulsa **Cerrar servidor**. Cerrar la pestaña deja el servidor activo. Si actualizas, guarda antes tus borradores y termina las tareas. El botón de componentes actualiza herramientas auxiliares, no el código de la aplicación.
+3. Extrae el código en una carpeta propia y ejecuta **node desktop-install.cjs** desde ella. Requiere Node.js en Program Files. Descarga el motor Electron para Windows x64, verifica SHA-256 y crea el acceso directo **AI Workspace**. El chat abre una ventana independiente sin pestañas ni navegador externo. Para probar en navegador sigue disponible Abrir.cmd. La interfaz se sirve en 127.0.0.1, puerto 11452, y la instancia local de Ollama usa el puerto 11439.
+4. Para salir pulsa **Cerrar servidor** o cierra la ventana de escritorio. En modo navegador, cerrar la pestaña deja el servidor activo.
+
+## Actualización y contribuciones
+
+- En la edición de escritorio, **Ajustes → Actualizar desde GitHub** compara los archivos con main de adrianherediaportfolio/ai-workspace. Revisa la lista y confirma la revisión de confianza. Se descargan los archivos de aplicación, se comprueban sus identificadores Git y se guarda una copia local antes de reiniciar. Este botón no actualiza Electron ni Ollama. Evita editar la instalación a mano. Los conflictos requieren revisión.
+- Para contribuir, instala GitHub CLI y ejecuta **Conectar-GitHub.cmd**. Necesitas permiso de escritura. Después de probar una automejora, pulsa **Conservar versión** y abre **Ajustes → Crear PR de automejora**. Revisa los cambios acumulados y confirma. Se publican solo los archivos modificados entre index.html, style.css y ui.js. No incluyas información privada.
+- La PR se crea como borrador en una rama nueva. Para incorporarla, revísala en GitHub, márcala como lista y fusiónala manualmente. El programa nunca la fusiona. Después vuelve a actualizar desde main.
 
 ## Uso
 

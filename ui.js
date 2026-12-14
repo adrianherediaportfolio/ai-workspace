@@ -250,11 +250,38 @@ $('rename').onclick=async()=>{const title=window.prompt('Nombre del chat',chat.t
 $('exit').onclick=async()=>{await api('exit');sessionStorage.removeItem('aw');document.body.textContent='Servidor cerrado. Abre AI Workspace desde el escritorio.'}
 $('improve').onclick=()=>{source('code');if(!chat.items.length){$('thread').replaceChildren();hero()}renderList();$('prompt').focus()}
 $('manage').onclick=()=>{$('settings').showModal();diagnose(true)}
-$('upgrade').onclick=async()=>{await api('upgrade');$('settings').close();notice('Elige el instalador en la ventana de Windows. Comprueba su origen y su huella antes de continuar.')}
+async function desktop(action){
+ const msg=$('settingsMsg')
+ if(jobs.size||proposals.size||[...drafts.values()].some(d=>d.prompt)||$('prompt').value.trim())return msg.textContent='Termina las tareas, guarda los borradores y revisa las propuestas antes de continuar.'
+ $('upgrade').disabled=$('publish').disabled=true
+ msg.textContent=action==='update'?'Comparando tu instalación con main…':'Preparando la revisión…'
+ try{
+  let result=await api('desktop/'+action)
+  if(action==='preview'){
+   $('publicDiff').textContent=result.text
+   $('prDialog').showModal()
+   const yes=await new Promise(resolve=>{$('prDialog').onclose=()=>resolve($('prDialog').returnValue==='yes')})
+   if(!yes){msg.textContent='Cancelado.';return}
+   msg.textContent='Verificando la rama main…'
+   result=await api('desktop/publish',{fingerprint:result.fingerprint})
+  }
+  msg.textContent=result.message
+  if(/^https:\/\/github\.com\/adrianherediaportfolio\/ai-workspace\/pull\/\d+$/.test(result.url)){
+   const a=node('a',' Ver PR en GitHub');a.href=result.url;a.target='_blank';a.rel='noopener noreferrer';msg.append(a)
+  }
+ }catch(e){msg.textContent=e.message}
+ finally{$('upgrade').disabled=$('publish').disabled=false}
+}
+$('upgrade').onclick=()=>desktop('update')
+$('publish').onclick=()=>desktop('preview')
+
+
+
 $('undo').onclick=async()=>{try{prefs=await api('prefs',{undo:true});style();$('settings').close();render()}catch(e){$('settingsMsg').textContent=e.message}}
 $('restart').onclick=async()=>{ $('restart').disabled=true;try{const d=await api('start');$('settingsMsg').textContent=d.running?'Ollama activo.':'No se pudo iniciar Ollama.';await diagnose(true)}finally{$('restart').disabled=false} }
 async function diagnose(detail=false){
  const d=await api('info',{detail})
+ $('upgrade').disabled=$('publish').disabled=!d.desktop||jobs.size>0
  $('status').textContent=d.running?'● Ollama activo':'○ Ollama en espera'
  $('diagnostic').textContent=['AI Workspace '+d.version+(d.revision?' · '+d.revision.version.slice(0,8):''),d.revision?.reason||'',d.gpu,...d.models,'GitHub CLI '+(d.gh?'disponible':'pendiente'),'ripgrep '+(d.rg?'disponible':'pendiente')].join('\n')
 }

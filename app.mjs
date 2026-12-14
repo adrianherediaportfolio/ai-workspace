@@ -22,7 +22,7 @@ async function info(detail=false){
  const models=running?(await(await fetch(local+'/api/tags',{redirect:'error',signal:AbortSignal.timeout(6000)})).json()).models.map(m=>m.name):[]
  let gpu='GPU · consulta Ajustes'
  if(detail)try{gpu=cmd('nvidia-smi',['--query-gpu=name,memory.used,memory.total,utilization.gpu','--format=csv,noheader']).trim()}catch{}
- return {version:'0.0.1',revision:versions.status(),models,running,gpu,gh:!!exe('gh'),rg:!!exe('rg')}
+ return {version:'0.0.1',desktop:!!process.connected,revision:versions.status(),models,running,gpu,gh:!!exe('gh'),rg:!!exe('rg')}
 }
 export async function execute(d,notify,signal,ask=run){
  const emit=text=>{signal.throwIfAborted();notify({text})}
@@ -79,6 +79,32 @@ function preferences(){
  const file=path.join(dataDir,'preferences.json')
  return fs.existsSync(file)?JSON.parse(fs.readFileSync(file,'utf8')):{}
 }
+let waiting
+function confirmDesktop(confirm,title,detail){
+ if(!process.connected)throw Error('Abre la edición de escritorio.')
+ return new Promise(resolve=>{
+  const id=randomBytes(16).toString('hex')
+  const timer=setTimeout(()=>{waiting=null;resolve(false)},180000)
+  waiting={id,finish:value=>{clearTimeout(timer);waiting=null;resolve(value)}}
+  process.send({confirm,title,detail,id})
+ })
+}
+function closeServer(){
+ server.close(()=>{if(process.connected)process.disconnect()})
+ server.closeIdleConnections()
+}
+if(process.argv.includes('--desktop')&&process.connected){
+ process.on('disconnect',()=>{if(server.listening)server.close()})
+ process.on('message',m=>{
+  if(m.action==='close'){
+   if(tasks.size)process.send({busy:true})
+   else closeServer()
+  }
+  if(waiting&&waiting.id===m.decision)waiting.finish(m.accepted===true)
+ })
+}
+
+
 export const server=http.createServer(async(req,res)=>{
  res.setHeader('Cache-Control','no-store')
  res.setHeader('Content-Security-Policy',"default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'; object-src 'none'")
@@ -105,13 +131,33 @@ export const server=http.createServer(async(req,res)=>{
  case '/self/rollback':if(tasks.size&&!versions.status().trial)throw Error('Espera a que terminen los chats.');if(d.id!==versions.status().version)throw Error('La versión ha cambiado.');return reply(versions.rollback())
  case '/info':return reply(await info(d.detail===true))
  case '/start':if(tasks.size)throw Error('Espera a que termine el turno actual.');{const running=await start();if(running)run=router();return reply({running})}
- case '/upgrade':if(!process.argv.includes('--desktop'))throw Error('Abre la aplicación desde el acceso directo.');console.log('UPGRADE');return reply({})
+ case '/desktop/preview':
+ case '/desktop/publish':
+ case '/desktop/update':{
+  if(!process.connected||!process.argv.includes('--desktop'))throw Error('Abre AI Workspace desde el acceso de escritorio.')
+  const job=tasks.begin('desktop-sync',true)
+  try{
+   const {publish,localChanges,updateApp,blob}=await import('./sync.mjs')
+   if(req.url==='/desktop/update'){
+    const result=await updateApp(versions,confirmDesktop)
+    if(result.restart){process.send({restart:true});closeServer()}
+    return reply(result)
+   }
+   const changes=localChanges(versions),fingerprint=blob(JSON.stringify(changes))
+   if(req.url==='/desktop/preview')return reply({fingerprint,text:changes.map(c=>c.preview).join('\n\n')})
+   if(d.fingerprint!==fingerprint)throw Error('Cambió la propuesta. Vuelve a revisarla.')
+   return reply(await publish(changes,confirmDesktop))
+  }finally{job.close()}
+ }
+
+
+
  case '/list':return reply({list:chats().list(),prefs:preferences()})
  case '/open':return reply(chats().read(d.id))
  case '/save':return reply(chats().save(d))
  case '/archive':return reply(chats().remove(d.id))
  case '/cancel':tasks.cancel(d.chatId);return reply({})
- case '/exit':if(tasks.size)throw Error('Hay una operación activa.');server.close();server.closeIdleConnections();return reply({})
+ case '/exit':if(tasks.size)throw Error('Hay una operación activa.');closeServer();return reply({})
  case '/apply':{const item=pending.get(d.chatId);if(!item||item.id!==d.id)throw Error('Propuesta caducada.');item.apply();pending.delete(d.chatId);return reply({})}
  case '/prefs':{
  chats()
@@ -147,14 +193,14 @@ export const server=http.createServer(async(req,res)=>{
 })
 if(process.argv[1]===import.meta.filename){
  const open=()=>cmd('powershell.exe',['-NoProfile','-Command','Start-Process ([Console]::In.ReadToEnd())'],{input:base+'/#'+token})
- server.on('error',()=>{process.exitCode=1})
+ server.on('error',()=>{process.exitCode=1;if(process.connected)process.disconnect()})
  server.listen(port,'127.0.0.1',async()=>{
  fs.mkdirSync(dataDir,{recursive:true})
  versions.recover()
  writeJSON(path.join(dataDir,'instance.json'),{pid:process.pid})
  server.on('close',()=>{try{fs.unlinkSync(path.join(dataDir,'instance.json'))}catch{}})
  await start()
- if(process.argv.includes('--desktop'))console.log(base+'/#'+token);else open()
+ if(process.connected)process.send({url:base+'/#'+token});else if(process.argv.includes('--desktop'))console.log(base+'/#'+token);else open()
  })
 }
 
