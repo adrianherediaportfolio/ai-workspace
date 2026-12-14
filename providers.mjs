@@ -1,10 +1,11 @@
+import {googleRequest,googleResponse,googleFailure,networkFailure} from './gemini.mjs'
 import {nemotron,discover,localKey} from './nvidia.mjs'
 import {compact,local,coder} from './router.mjs'
 
 // Provider addresses, prices and model IDs are never supplied by a chat or by a model.
 const catalog=[
  ['openrouter','OpenRouter','https://openrouter.ai/api/v1/chat/completions','https://openrouter.ai/keys',['z-ai/glm-5.3:free','openrouter/free']],
- ['gemini','Google AI Studio','https://generativelanguage.googleapis.com/v1beta/openai/chat/completions','https://aistudio.google.com/apikey',['gemini-3.8-flash']],
+ ['gemini','Google AI Studio','https://generativelanguage.googleapis.com/v1beta/models/','https://aistudio.google.com/apikey',['gemini-3.8-flash','gemini-3.1-flash-lite']],
  ['nvidia','NVIDIA NIM','https://integrate.api.nvidia.com/v1/chat/completions','https://build.nvidia.com/settings/api-keys',[nemotron]],
  ['groq','Groq','https://api.groq.com/openai/v1/chat/completions','https://console.groq.com/keys',['openai/gpt-oss-120b','openai/gpt-oss-20b']]
 ]
@@ -21,11 +22,11 @@ function retryTime(value,now){
  if(/^\d+(\.\d+)?(ms|s|m|h)$/.test(value))return parseFloat(value)*({ms:1,s:1000,m:60000,h:3600000})[value.match(/[a-z]+/)[0]]
  return Math.max(0,Date.parse(value)-now)||0
 }
-function messagesFor(messages,format){
+function messagesFor(messages,format,google=false){
  const result=messages.map(m=>{
   if(m.role==='tool')return {role:'tool',content:m.content,tool_call_id:m.tool_call_id}
   const out={role:m.role,content:m.content}
-  if(m.tool_calls)out.tool_calls=m.tool_calls.map(t=>({id:t.id,type:'function',function:{name:t.function.name,arguments:JSON.stringify(t.function.arguments)}}))
+  if(m.tool_calls)out.tool_calls=m.tool_calls.map(t=>({...(google&&t.thoughtSignature?{thoughtSignature:t.thoughtSignature}:{}),id:t.id,type:'function',function:{name:t.function.name,arguments:JSON.stringify(t.function.arguments)}}))
   return out
  })
  if(format)result[0].content+='\nFormato JSON obligatorio, sin Markdown. Esquema: '+JSON.stringify(format)
@@ -44,18 +45,18 @@ function normalize(data,tools,format){
   if(!tools.some(x=>x.function.name===name))throw Error()
   const args=typeof t.function.arguments==='string'?JSON.parse(t.function.arguments):t.function.arguments
   if(!args||typeof args!=='object'||Array.isArray(args))throw Error()
-  return {id:t.id||'call_'+i,type:'function',function:{name,arguments:args}}
+  return {...(t.thoughtSignature?{thoughtSignature:t.thoughtSignature}:{}),id:t.id||'call_'+i,type:'function',function:{name,arguments:args}}
  })
  if(!text&&!calls.length)throw Error()
  return {role:'assistant',content:text,...(calls.length?{tool_calls:calls}:{})}
 }
 const number=v=>Number.isSafeInteger(v)&&v>=0?v:0
-export function providers(send=fetch,now=Date.now,loadKey=localKey){
+export function providers(send=fetch,now=Date.now,loadKey=localKey,remember=()=>{}){
  const entries=catalog.map(([id,name,url,link,models])=>({id,name,url,link,models,key:'',calls:0,tokens:0,status:'Sin configurar',until:0,remaining:null,controller:new AbortController()}))
  function list(){
-  return entries.map(({id,name,link,models,key,calls,tokens,status,until,remaining})=>({id,name,link,models:[...models],connected:!!key&&status.startsWith('Conectado')&&until<=now(),configured:!!key,calls,tokens,status:until&&until<=now()?'Lista para reintentar':status,wait:Math.max(0,Math.ceil((until-now())/1000)),remaining}))
+  return entries.map(({id,name,link,models,key,calls,tokens,status,until,remaining,autoLoad})=>({id,name,link,autoLoad:!!autoLoad,models:[...models],connected:!!key&&status.startsWith('Conectado')&&until<=now(),configured:!!key,calls,tokens,status:until&&until<=now()?status+' · Puedes volver a probar':status,wait:Math.max(0,Math.ceil((until-now())/1000)),remaining}))
  }
- function configure({id,secret,freeOnly,remove}){
+ function configure({id,secret,freeOnly,remove,autoLoad=false}){
   const p=entries.find(x=>x.id===id)
   if(!p)throw Error('Proveedor desconocido.')
   if(!remove&&id==='nvidia'){
@@ -64,14 +65,16 @@ export function providers(send=fetch,now=Date.now,loadKey=localKey){
    p.models=[nemotron]
   }
   if(!remove&&(freeOnly!==true||typeof secret!=='string'||!/^[!-~]{8,512}$/.test(secret)))throw Error('Introduce una clave válida y confirma que la cuenta no tiene facturación.')
+  if(id==='nvidia')remember(!remove&&autoLoad===true)
   p.controller.abort()
-  Object.assign(p,{controller:new AbortController(),key:remove?'':secret,calls:0,tokens:0,remaining:null,status:remove?'Sin configurar':'Configurado · falta probar',until:0})
+  Object.assign(p,{controller:new AbortController(),autoLoad:!remove&&autoLoad===true,key:remove?'':secret,calls:0,tokens:0,remaining:null,status:remove?'Sin configurar':'Configurado · falta probar',until:0})
   return list()
  }
  async function request(p,model,opts){
   const {notify=()=>{},signal,tools=[],format,ctx=8192}=opts
   const controller=p.controller
-  const body={model,messages:messagesFor(compact(opts.messages,Math.floor(ctx*1.65)),format),stream:false,max_tokens:opts.test?512:opts.mode==='power'||format?4096:3000}
+  const google=p.id==='gemini'
+  const body={model,messages:messagesFor(compact(opts.messages,Math.floor(ctx*1.65)),format,google),stream:false,max_tokens:opts.test?512:opts.mode==='power'||format?4096:3000}
   if(tools.length)body.tools=tools
   if(format&&p.id!=='nvidia')body.response_format={type:'json_object'}
   if(p.id==='openrouter')body.provider={data_collection:'deny',require_parameters:true,max_price:{prompt:0,completion:0,request:0}}
@@ -79,32 +82,36 @@ export function providers(send=fetch,now=Date.now,loadKey=localKey){
   const label=p.name+' · '+model
   notify({text:'Consultando '+label,model:label,queued:false,ctx})
   p.calls++
-  let r
+  let r,problem
   try{
-   r=await send(p.url,{method:'POST',headers:{Authorization:'Bearer '+p.key,'Content-Type':'application/json'},redirect:'error',body:JSON.stringify(body),signal:AbortSignal.any([controller.signal,AbortSignal.timeout(opts.test?20000:60000),...(signal?[signal]:[])])})
+   const {headers,payload}=google?googleRequest(body,p.key):{headers:{Authorization:'Bearer '+p.key},payload:body}
+   const url=google?p.url+model+':generateContent':p.url
+   r=await send(url,{method:'POST',headers:{...headers,'Content-Type':'application/json'},redirect:'error',body:JSON.stringify(payload),signal:AbortSignal.any([controller.signal,AbortSignal.timeout(opts.test?45000:90000),...(signal?[signal]:[])])})
    signal?.throwIfAborted();controller.signal.throwIfAborted()
    const left=r.headers.get('x-ratelimit-remaining-requests')
    p.remaining=left!=null&&/^\d+$/.test(left)?Number(left):null
-   if(!r.ok)throw Error()
-   const data=await r.json()
+   if(!r.ok){if(google)problem=await googleFailure(r);throw Error()}
+   const raw=await r.json()
+   const data=google?googleResponse(raw):raw
    signal?.throwIfAborted();controller.signal.throwIfAborted()
    const used=number(data.usage?.prompt_tokens),output=number(data.usage?.completion_tokens)
    p.tokens+=used+output
-   if(data.usage?.cost>0){p.key='';p.status='Coste comunicado. Desconectado.';controller.abort();notify({text:p.name+' desconectado por coste informado'});return null}
+   if(data.usage?.cost>0){p.key='';if(p.id==='nvidia'){p.autoLoad=false;remember(false)}p.status='Coste comunicado. Desconectado.';controller.abort();notify({text:p.name+' desconectado por coste informado'});return null}
    const message=normalize(data,tools,format)
    const actual=p.id==='openrouter'&&/^[\w.\/:-]{1,120}$/.test(data.model)?p.name+' · '+data.model:label
    p.until=0;p.status='Conectado · '+actual
    notify({text:'Respuesta de '+actual,model:actual,used,output,ctx})
    return {message,model:actual,errors:[]}
-  }catch{
+  }catch(err){
    signal?.throwIfAborted()
    if(controller.signal.aborted)return null
    const status=r?.status
-   const delay=retryTime(r?.headers.get('retry-after'),now())||(status===429?retryTime(r.headers.get('x-ratelimit-reset-requests'),now()):0)
+   const delay=retryTime(r?.headers.get('retry-after'),now())||retryTime(problem?.retry,now())||(status===429?retryTime(r.headers.get('x-ratelimit-reset-requests'),now()):0)
    const auth=[401,402,403].includes(status)
-   p.status=status===410?'HTTP 410 · modelo retirado. Pulsa Probar para actualizar el catálogo':status===404?'HTTP 404 · modelo no disponible':auth?'Revisa la clave o el plan':status===429?'Cuota temporal agotada':r?.ok?'Respuesta incompleta o inválida':status?'HTTP '+status:'Sin conexión o tiempo agotado'
+   p.status=problem?.status?problem.status:status===410?'HTTP 410 · modelo retirado. Pulsa Probar para actualizar el catálogo':status===404?'HTTP 404 · modelo no disponible':auth?'Revisa la clave o el plan':status===429?'Cuota temporal agotada':r?.ok?'Respuesta incompleta o inválida':status?'HTTP '+status:networkFailure(err)
    if(status===410&&p.id==='nvidia')p.models=p.models.filter(m=>m!==model)
-   if(auth||status===429||!r||status>=500||delay)p.until=now()+(delay||(auth?300000:status===429?60000:15000))
+   if(google&&status===400)p.until=now()+15000
+   if(auth||status===429||!r||status>=500&&!(google&&status===503&&model===p.models[0])||delay)p.until=now()+(delay||(auth?300000:status===429?60000:15000))
    notify({text:label+' · '+p.status+(p.until>now()?' · reintento en '+Math.ceil((p.until-now())/1000)+' s':'')})
    return null
   }
@@ -125,7 +132,7 @@ export function providers(send=fetch,now=Date.now,loadKey=localKey){
     opts.signal?.throwIfAborted()
     if(generation.signal.aborted||p.until>now())break
     const result=await request(p,model,opts)
-    if(result)return result
+    if(result){if(p.id==='gemini'&&model!==p.models[0])p.models=[model,...p.models.filter(x=>x!==model)];return result}
     if(p.id==='nvidia'&&!p.models.length&&!generation.signal.aborted){
      p.status='HTTP 410 · modelo retirado. Prueba de nuevo para revisar el catálogo.'
      p.until=now()+60000
@@ -139,7 +146,10 @@ export function providers(send=fetch,now=Date.now,loadKey=localKey){
   await remote({test:true,messages:[{role:'system',content:'Respond briefly.'},{role:'user',content:'Reply OK.'}]},id)
   return list()
  }
- return {configure,list,test,remote}
+ function restoreNvidia(){
+  try{configure({id:'nvidia',freeOnly:true,autoLoad:true})}catch{entries.find(p=>p.id==='nvidia').status='No se pudo cargar el archivo privado. Revísalo y vuelve a conectarlo.'}
+ }
+ return {configure,list,test,remote,restoreNvidia}
 }
 export function localMode(d,complex){
  if(d.profile==='auto'&&d.selfCode)return 'local'

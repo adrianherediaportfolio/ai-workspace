@@ -1,6 +1,5 @@
 import {localKey} from './nvidia.mjs'
 import {providers,dispatch,scopeFor,installCoder} from './providers.mjs'
-const pool=providers()
 import {jobs} from './jobs.mjs'
 import {manager} from './changes.mjs'
 import {intent,silenceReply,chatHelp,interaction,converse} from './intent.mjs'
@@ -17,6 +16,11 @@ export {agent}
 const port=process.connected&&process.argv.includes('--desktop')?0:11452,token=randomBytes(32).toString('hex')
 let base='http://127.0.0.1:'+port
 let run=router();const dataDir=path.join(root,'data')
+const marker=path.join(dataDir,'remember-nvidia')
+const pool=providers(fetch,Date.now,localKey,on=>{
+ if(on){if(!fs.existsSync(marker))fs.writeFileSync(marker,'enabled',{flag:'wx'})}
+ else if(fs.existsSync(marker))fs.unlinkSync(marker)
+})
 const versions=manager(root)
 const tasks=jobs(),pending=new Map()
 let store
@@ -26,7 +30,7 @@ async function info(detail=false){
  const models=running?(await(await fetch(local+'/api/tags',{redirect:'error',signal:AbortSignal.timeout(6000)})).json()).models.map(m=>m.name):[]
  let gpu='GPU · consulta Ajustes'
  if(detail)try{gpu=cmd('nvidia-smi',['--query-gpu=name,memory.used,memory.total,utilization.gpu','--format=csv,noheader']).trim()}catch{}
- return {version:'0.0.5',providers:pool.list(),desktop:!!process.connected,revision:versions.status(),models,running,gpu,gh:!!exe('gh'),rg:!!exe('rg')}
+ return {version:'0.0.6',providers:pool.list(),desktop:!!process.connected,revision:versions.status(),models,running,gpu,gh:!!exe('gh'),rg:!!exe('rg')}
 }
 export async function execute(d,notify,signal,ask=run,cloud=pool){
  const emit=text=>{signal.throwIfAborted();notify({text})}
@@ -236,6 +240,7 @@ if(process.argv[1]===import.meta.filename){
  base='http://127.0.0.1:'+server.address().port
  fs.mkdirSync(dataDir,{recursive:true})
  versions.recover()
+ if(process.connected&&fs.existsSync(marker))pool.restoreNvidia()
  if(port!==0)writeJSON(path.join(dataDir,'instance.json'),{pid:process.pid})
  if(port!==0)server.on('close',()=>{try{fs.unlinkSync(path.join(dataDir,'instance.json'))}catch{}})
  await start()

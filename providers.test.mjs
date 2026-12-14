@@ -45,6 +45,7 @@ const ids=['openrouter','gemini','nvidia','groq']
 const messages=[{role:'system',content:'ES'},{role:'user',content:'Analiza el código'}]
 const signal=new AbortController().signal
 const opts={mode:'auto',messages,signal}
+const gem=(text='ok')=>Response.json({candidates:[{finishReason:'STOP',content:{parts:[{text}]}}],usageMetadata:{promptTokenCount:7,candidatesTokenCount:3}})
 const ok=(content='ok',model='test',extra={})=>Response.json({model,usage:{prompt_tokens:7,completion_tokens:3},choices:[{finish_reason:'stop',message:{content,...extra}}]},{headers:{'x-ratelimit-remaining-requests':'42'}})
 function poolWith(send,selected=ids,now){
  const pool=providers(send,now,()=>String(42).repeat(16))
@@ -63,13 +64,13 @@ test('sin confirmación no hay alta y la lista nunca incluye la clave',async()=>
 test('cuatro proveedores en orden, clave separada, coste cero y cuota',async()=>{
  const calls=[],events=[]
  const p=poolWith(async(url,o)=>{
-  calls.push([url,o.headers.Authorization,JSON.parse(o.body),o.redirect])
+  calls.push([url,o.headers.Authorization||o.headers['x-goog-api-key'],JSON.parse(o.body),o.redirect])
   return calls.length===4?ok():new Response('',{status:429,headers:{'Retry-After':'60'}})
  })
  const r=await p.remote({...opts,notify:e=>events.push(e)})
  assert.deepEqual(calls.map(c=>new URL(c[0]).hostname),['openrouter.ai','generativelanguage.googleapis.com','integrate.api.nvidia.com','api.groq.com'])
- assert.deepEqual(calls.map(c=>c[1]),ids.map(id=>id==='nvidia'?'Bearer '+String(42).repeat(16):'Bearer example-'+id))
- assert.deepEqual(calls.map(c=>c[2].model),['z-ai/glm-5.3:free','gemini-3.8-flash','nvidia/nemotron-3.5-super-vl-120b-a12b','openai/gpt-oss-120b'])
+ assert.deepEqual(calls.map(c=>c[1]),ids.map(id=>id==='gemini'?'example-gemini':id==='nvidia'?'Bearer '+String(42).repeat(16):'Bearer example-'+id))
+ assert.deepEqual(calls.map(c=>c[2].model||new URL(c[0]).pathname.split('/').pop().split(':')[0]),['z-ai/glm-5.3:free','gemini-3.8-flash','nvidia/nemotron-3.5-super-vl-120b-a12b','openai/gpt-oss-120b'])
  assert(calls.every(c=>c[3]==='error'))
  assert.deepEqual(calls[0][2].provider.max_price,{prompt:0,completion:0,request:0})
  assert.match(r.model,/Groq/);assert.equal(p.list()[3].remaining,42);assert.equal(p.list()[3].tokens,10)
@@ -101,7 +102,7 @@ test('sin autorización, fuente distinta, ahorro y perfiles locales nunca se env
 test('Auto usa 4B para un saludo, 9B para texto intermedio y Potencia habilita nube solo con permiso',async()=>{
  const models=[]
  const ask=router(async(u,o)=>{models.push(JSON.parse(o.body).model);return Response.json({message:{content:'ok'}})})
- const p=poolWith(async()=>ok(),['gemini'])
+ const p=poolWith(async()=>gem(),['gemini'])
  for(const prompt of ['Hola','x'.repeat(180)])await execute({profile:'auto',share:'chat',prompt},()=>{},signal,ask,p)
  assert.deepEqual(models,[small,big])
  const r=await execute({profile:'power',share:'chat',prompt:'hola'},()=>{},signal,ask,p)
@@ -109,7 +110,7 @@ test('Auto usa 4B para un saludo, 9B para texto intermedio y Potencia habilita n
 })
 test('el historial de otras fuentes y los mensajes locales no se envían',async()=>{
  let sent
- const p=poolWith(async(u,o)=>{sent=o.body;return ok()},['gemini'])
+ const p=poolWith(async(u,o)=>{sent=o.body;return gem()},['gemini'])
  const history=[{role:'user',content:'dato privado'},{role:'user',content:'otra fuente',sharedContext:'["private","a/b","",true]'},{role:'user',content:'contexto permitido',sharedContext:'["chat","","",false]'}]
  await execute({prompt:'Analiza este código',history,profile:'auto',share:'chat'},()=>{},signal,assert.fail,p)
  assert(!sent.includes('dato privado'));assert(!sent.includes('otra fuente'));assert(sent.includes('contexto permitido'))
@@ -118,11 +119,11 @@ test('automejora con nube exige JSON y conserva la revisión del cambio',async()
  const calls=[]
  const p=poolWith(async(u,o)=>{
   calls.push(JSON.parse(o.body))
-  if(calls.length===1)return ok('JSON inválido')
+  if(calls.length<=2)return gem('JSON inválido')
   return ok(JSON.stringify({summary:'Fuente',edits:[{file:'style.css',find:'--size:16px',insert:'--size:17px'}]}))
  },['gemini','groq'])
  const r=await execute({profile:'auto',share:'code',selfCode:true,prompt:'Aumenta la letra a 17 px',chatId:'test-cloud'},()=>{},signal,assert.fail,p)
- assert.equal(calls.length,2);assert.equal(calls[0].response_format.type,'json_object')
+ assert.equal(calls.length,3);assert.equal(calls[0].generationConfig.responseMimeType,'application/json')
  assert.equal(r.patch.blocks[0].insert,'--size:17px')
 })
 test('una llamada de herramienta se entrega al agente una sola vez',async()=>{
@@ -153,3 +154,49 @@ test('descarga de Coder limitada al modelo previsto y al servidor local',async()
  await assert.rejects(installCoder(()=>{},signal,async()=>new Response('{"status":"pulling"}')))
 })
 
+
+test('NVIDIA recuerda solo la preferencia y al desconectar la desactiva',()=>{
+ const saved=[]
+ const create=()=>providers(assert.fail,Date.now,()=>String(42).repeat(16),v=>saved.push(v))
+ const a=create()
+ a.configure({id:'nvidia',freeOnly:true,autoLoad:true})
+ const b=create()
+ b.restoreNvidia()
+ const n=b.list().find(p=>p.id==='nvidia')
+ assert(n.configured&&n.autoLoad&&!n.connected)
+ b.configure({id:'nvidia',remove:true})
+ assert.deepEqual(saved,[true,true,false])
+})
+test('Gemini nativo cambia a Lite ante un 503 sin espera',async()=>{
+ const requests=[]
+ const p=poolWith(async(url,o)=>{
+  requests.push({url,headers:new Headers(o.headers),body:JSON.parse(o.body)})
+  return requests.length===1?Response.json({},{status:503}):gem()
+ },['gemini'])
+ const result=await p.test('gemini')
+ assert.equal(requests.length,2)
+ const {url,headers,body}=requests[1]
+ assert(url.endsWith('gemini-3.1-flash-lite:generateContent'))
+ assert(!url.includes('example-gemini'))
+ assert.equal(headers.get('x-goog-api-key'),'example-gemini')
+ assert(!headers.has('Authorization'))
+ assert(body.systemInstruction.parts.length&&body.generationConfig.maxOutputTokens>0)
+ assert(result.find(x=>x.id==='gemini').connected)
+})
+test('Gemini conserva el motivo tras la pausa y oculta el texto privado',async()=>{
+ let time=10000
+ const p=poolWith(async()=>Response.json({error:{message:'privado',details:[{retryDelay:'32s'}]}},{status:429}),['gemini'],()=>time)
+ const get=()=>p.list().find(x=>x.id==='gemini')
+ await p.test('gemini')
+ assert.equal(get().wait,32)
+ time+=33000
+ assert.equal(get().wait,0)
+ assert.match(get().status,/429/)
+ assert(!get().status.includes('privado'))
+})
+test('Google identifica un fallo DNS sin copiar el error',async()=>{
+ const p=poolWith(async()=>{throw Error('privado',{cause:{code:'ENOTFOUND'}})},['gemini'])
+ const g=(await p.test('gemini')).find(x=>x.id==='gemini')
+ assert.match(g.status,/DNS/)
+ assert.equal(g.wait,15)
+})

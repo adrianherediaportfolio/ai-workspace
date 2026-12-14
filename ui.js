@@ -367,7 +367,12 @@ async function panel(action='providers',body={}){
    const link=node('a','Obtener clave ↗')
    link.href=p.link;link.target='_blank';link.rel='noopener noreferrer'
    top.append(node('strong',p.name),node('span','','space'),link)
-   const status=node('div',p.status+(p.wait?' · reintento en '+p.wait+' s':''))
+   const status=node('div',p.status)
+   if(p.wait){
+    const end=Date.now()+p.wait*1000
+    const tick=()=>{const left=Math.max(0,Math.ceil((end-Date.now())/1000));status.textContent=p.status+(left?' · Puedes probar en '+left+' s':' · Puedes volver a probar');if(left&&status.isConnected)setTimeout(tick,1000)}
+    requestAnimationFrame(tick)
+   }
    const used=node('small',p.calls+' consultas · '+p.tokens.toLocaleString('es-ES')+' tokens registrados'+(p.remaining==null?' · cuota no comunicada':' · '+p.remaining+' consultas restantes en la ventana indicada'))
    card.append(top,node('small',p.models.join(' → ')),status,used)
    const buttons=node('div','','row')
@@ -375,10 +380,13 @@ async function panel(action='providers',body={}){
     const open=node('button','Abrir archivo privado'),connect=node('button','Cargar clave local','primary'),check=node('input'),terms=node('label')
     check.type='checkbox';terms.append(check,document.createTextNode(' Uso una cuenta gratuita sin facturación y he guardado la nueva clave en el archivo privado.'))
     card.append(node('p','Guarda tu nueva clave entre las comillas de NVIDIA_API_KEY en %USERPROFILE%\\.config\\nvidia\\agent.env. Guarda y cierra el archivo antes de cargarla.'),terms)
+    const remember=node('input'),choice=node('label');remember.type='checkbox';remember.checked=true;choice.append(remember,document.createTextNode(' Cargar automáticamente al abrir la aplicación de escritorio'));card.append(choice)
     open.onclick=async()=>{try{await api('providers/editor')}catch(e){label.textContent=e.message}}
-    connect.onclick=async()=>{if(!check.checked){label.textContent='Confirma primero que has guardado la nueva clave y usas el plan gratuito.';return}consent.clear();await panel('providers/configure',{id:p.id,freeOnly:true})}
+    connect.onclick=async()=>{if(!check.checked){label.textContent='Confirma primero que has guardado la nueva clave y usas el plan gratuito.';return}consent.clear();await panel('providers/configure',{id:p.id,freeOnly:true,autoLoad:remember.checked})}
     buttons.append(open,connect)
    }else if(p.configured){
+    if(p.id==='nvidia'&&p.autoLoad)card.append(node('small','Carga automática activa. Desconectar la desactiva sin borrar el archivo.'))
+    if(p.id==='gemini')card.append(node('small','Clave temporal. Se elimina al cerrar el servidor.'))
     const test=node('button','Probar'),remove=node('button','Desconectar')
     test.onclick=async()=>{test.disabled=true;try{await panel('providers/test',{id:p.id})}finally{test.disabled=false}}
     remove.onclick=()=>panel('providers/configure',{id:p.id,remove:true})
