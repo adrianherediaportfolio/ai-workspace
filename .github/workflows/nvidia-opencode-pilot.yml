@@ -1,0 +1,138 @@
+name: OpenCode NVIDIA coding pilot
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/nvidia-opencode-pilot.yml']
+
+permissions: {}
+concurrency:
+  group: nvidia-opencode-pilot
+  cancel-in-progress: false
+
+jobs:
+  generate:
+    if: github.actor == github.repository_owner && github.triggering_actor == github.repository_owner && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    outputs:
+      source: ${{ steps.validate.outputs.source }}
+    steps:
+      - name: Install pinned OpenCode CLI without credentials
+        run: npm install --global @opencode/cli@2.5.1
+      - name: Generate a small Python function in an empty workspace
+        env:
+          NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+        shell: bash
+        run: |
+          set +x
+          test -n "$NVIDIA_API_KEY" || { echo "::error::NVIDIA_API_KEY missing"; exit 1; }
+          work="$(mktemp -d)"
+          cd "$work"
+          export HOME="$work/home"
+          mkdir -p "$HOME"
+          export XDG_CONFIG_HOME="$HOME/.config"
+          export XDG_DATA_HOME="$HOME/.local/share"
+          export XDG_CACHE_HOME="$HOME/.cache"
+          export XDG_STATE_HOME="$HOME/.local/state"
+          export OPENCODE_CONFIG="$work/opencode.json"
+          cat > "$OPENCODE_CONFIG" <<'JSON'
+          {
+            "$schema": "https://opencode.ai/config.json",
+            "model": "nvidia/nvidia/nemotron-3-ultra-550b-a55b",
+            "providers": {
+              "nvidia": {
+                "name": "NVIDIA",
+                "env": ["NVIDIA_API_KEY"],
+                "package": "@opencode/ai/providers/openai-compatible",
+                "settings": {"baseURL": "https://integrate.api.nvidia.com/v1"},
+                "models": {"nvidia/nemotron-3-ultra-550b-a55b": {"name": "Nemotron 3 Ultra"}}
+              }
+            },
+            "permissions": [{"action": "*", "resource": "*", "effect": "deny"}],
+            "policies": [{"action": "tool.use", "resource": "*", "effect": "deny"}, {"action": "plugin.use", "resource": "*", "effect": "deny"}]
+          }
+          JSON
+          # Never publish raw CLI output or logs, which could contain sensitive data.
+          if ! timeout 180 opencode run --standalone --format json --model nvidia/nvidia/nemotron-3-ultra-550b-a55b "Return only Python source for def clamp(value, lower, upper) using exactly return max(lower, min(value, upper)). Do not use any tools. No explanation." > "$RUNNER_TEMP/nemotron-pilot.jsonl" 2> "$work/stderr"; then
+            echo "::error::OpenCode invocation failed; raw diagnostics suppressed"
+            exit 1
+          fi
+          rm -rf "$work"
+      - name: Validate generated source and run deterministic unit tests
+        id: validate
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import ast
+          import base64
+          import json
+          import os
+          import pathlib
+          import re
+          p = pathlib.Path(os.environ["RUNNER_TEMP"]) / "nemotron-pilot.jsonl"
+          if p.stat().st_size > 1_000_000:
+              raise SystemExit("Output too large")
+          chunks = []
+          for line in p.read_text().splitlines():
+              try:
+                  event = json.loads(line)
+              except ValueError:
+                  continue
+              if not isinstance(event, dict):
+                  continue
+              if event.get("type") == "text":
+                  part = event.get("part", {})
+                  if isinstance(part.get("text"), str):
+                      chunks.append(part["text"])
+          source = "".join(chunks).strip()
+          match = re.fullmatch(r"```(?:python)?\s*\n(.*?)\n```", source, re.S)
+          if match:
+              source = match.group(1).strip()
+          reference = ast.parse("def clamp(value, lower, upper):\n    return max(lower, min(value, upper))")
+          try:
+              actual = ast.parse(source)
+          except (SyntaxError, ValueError):
+              raise SystemExit("Invalid generated source; raw output suppressed")
+          if ast.dump(actual) != ast.dump(reference):
+              raise SystemExit("Generated code failed strict AST allowlist")
+          # Execute only a structurally identical, normalized, allowlisted function.
+          code = ast.unparse(actual) + "\n"
+          namespace = {"__builtins__": {"min": min, "max": max}}
+          exec(compile(code, "<validated>", "exec"), namespace)
+          clamp = namespace["clamp"]
+          for value, lower, upper, expected in [(0,1,3,1),(2,1,3,2),(4,1,3,3),(-4,-3,-1,-3),(7,7,7,7)]:
+              assert clamp(value, lower, upper) == expected
+          with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+              print("source=" + base64.b64encode(code.encode()).decode(), file=out)
+          p.unlink()
+          print("OpenCode generated valid code; 5 unit tests passed.")
+          PY
+
+  publish:
+    needs: generate
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Create a draft PR containing only validated pilot source
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GENERATED_SOURCE: ${{ needs.generate.outputs.source }}
+        shell: bash
+        run: |
+          set +x
+          python3 - <<'PY'
+          import ast, base64, os
+          source = base64.b64decode(os.environ["GENERATED_SOURCE"], validate=True).decode()
+          expected = ast.parse("def clamp(value, lower, upper):\n    return max(lower, min(value, upper))")
+          if ast.dump(ast.parse(source)) != ast.dump(expected):
+              raise SystemExit("Invalid source")
+          PY
+          branch="ai/nemotron-pilot-${GITHUB_RUN_ID}"
+          gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/heads/$branch" -f sha="$GITHUB_SHA" --silent
+          gh api --method PUT "repos/$GITHUB_REPOSITORY/contents/cloud-smoke/generated_clamp.py" -f branch="$branch" -f message="test: add Nemotron-generated pilot function" -f content="$GENERATED_SOURCE" --silent
+          gh api "repos/$GITHUB_REPOSITORY/pulls" -f title="test: Nemotron OpenCode coding pilot" -f head="$branch" -f base="main" -f body="Generated by Nemotron 3 Ultra using OpenCode. A strict AST allowlist and five deterministic tests passed. This is a draft proof of concept, not production code." -F draft=true --jq .html_url
