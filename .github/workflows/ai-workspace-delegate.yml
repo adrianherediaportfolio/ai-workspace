@@ -90,11 +90,34 @@ jobs:
           ref = fetch('repos/' + repo + '/branches/' + base,token)
           if ref['commit']['sha'] != sha:
               fail('Target branch moved; submit a new task with its current SHA')
+          git_commit = fetch('repos/' + repo + '/git/commits/' + sha,token)
+          tree_root = git_commit['tree']['sha']
+          def regular_blob(path):
+              tree_sha = tree_root
+              parts = path.split('/')
+              for index,part in enumerate(parts):
+                  tree = fetch('repos/' + repo + '/git/trees/' + tree_sha,token)
+                  if tree.get('truncated'):
+                      fail('Tree listing truncated')
+                  entries = [entry for entry in tree['tree'] if entry['path'] == part]
+                  if len(entries) != 1:
+                      fail('Requested path missing or ambiguous')
+                  entry = entries[0]
+                  if index < len(parts)-1:
+                      if entry['type'] != 'tree' or entry['mode'] != '040000':
+                          fail('Path crosses non-directory entry')
+                      tree_sha = entry['sha']
+                  elif entry['type'] != 'blob' or entry['mode'] not in ('100644','100755'):
+                      fail('Symlinks and submodules are not permitted')
+                  else:
+                      return entry['sha']
+              fail('Invalid file path')
           source = {}
           total = 0
           for path in paths:
-              obj = fetch('repos/' + repo + '/contents/' + urllib.parse.quote(path,safe='/') + '?ref=' + sha,token)
-              if obj.get('type') != 'file' or obj.get('encoding') != 'base64' or obj.get('size',999999) > 20000 or obj.get('submodule_git_url') or obj.get('target'):
+              blob_sha = regular_blob(path)
+              obj = fetch('repos/' + repo + '/git/blobs/' + blob_sha,token)
+              if obj.get('sha') != blob_sha or obj.get('encoding') != 'base64' or obj.get('size',999999) > 20000:
                   fail('Only small existing regular text files are permitted')
               try:
                   content = base64.b64decode(obj['content']).decode('utf-8')
@@ -103,6 +126,8 @@ jobs:
               total += len(content.encode())
               if total > 50000 or '\x00' in content:
                   fail('Source too large or binary')
+              if re.search(r'(?:nvapi-|github_pat_|ghp_|-----BEGIN [A-Z ]*PRIVATE KEY-----)[A-Za-z0-9_+/=-]{12,}',content):
+                  fail('Credential-like source rejected')
               source[path] = content
           root = pathlib.Path(os.environ['RUNNER_TEMP']) / 'delegation'
           root.mkdir(mode=0o700,exist_ok=False)
