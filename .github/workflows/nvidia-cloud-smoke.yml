@@ -1,0 +1,74 @@
+name: NVIDIA cloud connection check
+
+on:
+  workflow_dispatch:
+  issues:
+    types: [opened]
+
+permissions: {}
+
+concurrency:
+  group: nvidia-cloud-smoke
+  cancel-in-progress: false
+
+jobs:
+  smoke:
+    if: github.actor == github.repository_owner && github.triggering_actor == github.repository_owner && github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || (github.event.issue.user.login == github.repository_owner && github.event.issue.title == 'AI Workspace: NVIDIA connection check'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check configured models without revealing secrets
+        env:
+          NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+        shell: bash
+        run: |
+          set +x
+          python3 - <<'PY'
+          import json
+          import os
+          import urllib.error
+          import urllib.request
+
+          key = os.environ.get("NVIDIA_API_KEY", "").strip()
+          if not key:
+              print("::error::NVIDIA_API_KEY is missing")
+              raise SystemExit(1)
+
+          models = (
+              "nvidia/nemotron-3-ultra-550b-a55b",
+              "nvidia/nemotron-3.5-super-vl-120b-a12b",
+          )
+          successes = 0
+          for model in models:
+              payload = {
+                  "model": model,
+                  "messages": [{"role": "user", "content": "Reply with OK only."}],
+                  "max_tokens": 512,
+                  "stream": False,
+              }
+              request = urllib.request.Request(
+                  "https://integrate.api.nvidia.com/v1/chat/completions",
+                  data=json.dumps(payload).encode(),
+                  headers={"Authorization": "Bearer " + key, "Content-Type": "application/json"},
+                  method="POST",
+              )
+              try:
+                  with urllib.request.urlopen(request, timeout=60) as response:
+                      data = json.loads(response.read(2_000_000))
+                  message = data["choices"][0]["message"]
+                  if isinstance(message.get("content"), str) and message["content"].strip():
+                      print(f"{model}: response received")
+                      successes += 1
+                  else:
+                      print(f"::warning::{model}: no usable text returned")
+              except urllib.error.HTTPError as error:
+                  print(f"::warning::{model}: HTTP {error.code}")
+                  if error.code == 401:
+                      break
+              except Exception:
+                  print(f"::warning::{model}: network or response format failure")
+
+          if not successes:
+              print("::error::No model returned usable text")
+              raise SystemExit(1)
+          PY
