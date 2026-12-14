@@ -371,7 +371,14 @@ async function panel(action='providers',body={}){
    const used=node('small',p.calls+' consultas · '+p.tokens.toLocaleString('es-ES')+' tokens registrados'+(p.remaining==null?' · cuota no comunicada':' · '+p.remaining+' consultas restantes en la ventana indicada'))
    card.append(top,node('small',p.models.join(' → ')),status,used)
    const buttons=node('div','','row')
-   if(p.configured){
+   if(p.id==='nvidia'&&!p.configured){
+    const open=node('button','Abrir archivo privado'),connect=node('button','Cargar clave local','primary'),check=node('input'),terms=node('label')
+    check.type='checkbox';terms.append(check,document.createTextNode(' Uso una cuenta gratuita sin facturación y he guardado la nueva clave en el archivo privado.'))
+    card.append(node('p','Guarda tu nueva clave entre las comillas de NVIDIA_API_KEY en %USERPROFILE%\\.config\\nvidia\\agent.env. Guarda y cierra el archivo antes de cargarla.'),terms)
+    open.onclick=async()=>{try{await api('providers/editor')}catch(e){label.textContent=e.message}}
+    connect.onclick=async()=>{if(!check.checked){label.textContent='Confirma primero que has guardado la nueva clave y usas el plan gratuito.';return}consent.clear();await panel('providers/configure',{id:p.id,freeOnly:true})}
+    buttons.append(open,connect)
+   }else if(p.configured){
     const test=node('button','Probar'),remove=node('button','Desconectar')
     test.onclick=async()=>{test.disabled=true;try{await panel('providers/test',{id:p.id})}finally{test.disabled=false}}
     remove.onclick=()=>panel('providers/configure',{id:p.id,remove:true})
@@ -389,7 +396,7 @@ async function panel(action='providers',body={}){
    }
    card.append(buttons);$('providerCards').append(card)
   }
-  label.textContent=' · '+connectedProviders.length+' configurados'
+  label.textContent=' · '+connectedProviders.length+' configurados · '+rows.filter(p=>p.connected).length+' conectados'
  }catch(e){label.textContent=e.message}
 }
 $('refreshProviders').onclick=()=>panel()

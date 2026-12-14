@@ -1,3 +1,4 @@
+import {localKey} from './nvidia.mjs'
 import {providers,dispatch,scopeFor,installCoder} from './providers.mjs'
 const pool=providers()
 import {jobs} from './jobs.mjs'
@@ -25,7 +26,7 @@ async function info(detail=false){
  const models=running?(await(await fetch(local+'/api/tags',{redirect:'error',signal:AbortSignal.timeout(6000)})).json()).models.map(m=>m.name):[]
  let gpu='GPU · consulta Ajustes'
  if(detail)try{gpu=cmd('nvidia-smi',['--query-gpu=name,memory.used,memory.total,utilization.gpu','--format=csv,noheader']).trim()}catch{}
- return {version:'0.0.4',providers:pool.list(),desktop:!!process.connected,revision:versions.status(),models,running,gpu,gh:!!exe('gh'),rg:!!exe('rg')}
+ return {version:'0.0.5',providers:pool.list(),desktop:!!process.connected,revision:versions.status(),models,running,gpu,gh:!!exe('gh'),rg:!!exe('rg')}
 }
 export async function execute(d,notify,signal,ask=run,cloud=pool){
  const emit=text=>{signal.throwIfAborted();notify({text})}
@@ -145,6 +146,13 @@ export const server=http.createServer(async(req,res)=>{
  for await(const part of req){b+=part;if(b.length>8000000)throw Error('Chat demasiado largo. Abre otro.')}
  const d=JSON.parse(b)
  switch(req.url){
+ case '/providers/editor':{
+  if(!process.connected||waiting||tasks.size)throw Error('Abre la edición de escritorio y espera a que terminen las tareas.')
+  if(await confirmDesktop('Abrir Bloc de notas','Editar la clave local de NVIDIA','El archivo privado se abrirá fuera del chat. No compartas la pantalla mientras editas.')){
+   localKey(true);process.send({editNvidia:true})
+  }
+  return reply({})
+ }
  case '/providers':return reply(pool.list())
  case '/providers/configure':if(tasks.size&&!d.remove)throw Error('Espera a que terminen las tareas para conectar otra cuenta.');return reply(pool.configure(d))
  case '/providers/test':return reply(await pool.test(d.id))

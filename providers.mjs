@@ -1,10 +1,11 @@
+import {nemotron,discover,localKey} from './nvidia.mjs'
 import {compact,local,coder} from './router.mjs'
 
 // Provider addresses, prices and model IDs are never supplied by a chat or by a model.
 const catalog=[
  ['openrouter','OpenRouter','https://openrouter.ai/api/v1/chat/completions','https://openrouter.ai/keys',['z-ai/glm-5.3:free','openrouter/free']],
  ['gemini','Google AI Studio','https://generativelanguage.googleapis.com/v1beta/openai/chat/completions','https://aistudio.google.com/apikey',['gemini-3.8-flash']],
- ['nvidia','NVIDIA NIM','https://integrate.api.nvidia.com/v1/chat/completions','https://build.nvidia.com/',['moonshotai/kimi-k2.6']],
+ ['nvidia','NVIDIA NIM','https://integrate.api.nvidia.com/v1/chat/completions','https://build.nvidia.com/settings/api-keys',[nemotron]],
  ['groq','Groq','https://api.groq.com/openai/v1/chat/completions','https://console.groq.com/keys',['openai/gpt-oss-120b','openai/gpt-oss-20b']]
 ]
 export function scopeFor(d){
@@ -49,17 +50,22 @@ function normalize(data,tools,format){
  return {role:'assistant',content:text,...(calls.length?{tool_calls:calls}:{})}
 }
 const number=v=>Number.isSafeInteger(v)&&v>=0?v:0
-export function providers(send=fetch,now=Date.now){
+export function providers(send=fetch,now=Date.now,loadKey=localKey){
  const entries=catalog.map(([id,name,url,link,models])=>({id,name,url,link,models,key:'',calls:0,tokens:0,status:'Sin configurar',until:0,remaining:null,controller:new AbortController()}))
  function list(){
-  return entries.map(({id,name,link,models,key,calls,tokens,status,until,remaining})=>({id,name,link,models,configured:!!key,calls,tokens,status:until&&until<=now()?'Lista para reintentar':status,wait:Math.max(0,Math.ceil((until-now())/1000)),remaining}))
+  return entries.map(({id,name,link,models,key,calls,tokens,status,until,remaining})=>({id,name,link,models:[...models],connected:!!key&&status.startsWith('Conectado')&&until<=now(),configured:!!key,calls,tokens,status:until&&until<=now()?'Lista para reintentar':status,wait:Math.max(0,Math.ceil((until-now())/1000)),remaining}))
  }
  function configure({id,secret,freeOnly,remove}){
   const p=entries.find(x=>x.id===id)
   if(!p)throw Error('Proveedor desconocido.')
+  if(!remove&&id==='nvidia'){
+   if(secret!==undefined||freeOnly!==true)throw Error('Configura NVIDIA desde el archivo local y confirma el plan gratuito.')
+   secret=loadKey()
+   p.models=[nemotron]
+  }
   if(!remove&&(freeOnly!==true||typeof secret!=='string'||!/^[!-~]{8,512}$/.test(secret)))throw Error('Introduce una clave válida y confirma que la cuenta no tiene facturación.')
   p.controller.abort()
-  Object.assign(p,{controller:new AbortController(),key:remove?'':secret,calls:0,tokens:0,remaining:null,status:remove?'Sin configurar':'Sin probar',until:0})
+  Object.assign(p,{controller:new AbortController(),key:remove?'':secret,calls:0,tokens:0,remaining:null,status:remove?'Sin configurar':'Configurado · falta probar',until:0})
   return list()
  }
  async function request(p,model,opts){
@@ -67,7 +73,7 @@ export function providers(send=fetch,now=Date.now){
   const controller=p.controller
   const body={model,messages:messagesFor(compact(opts.messages,Math.floor(ctx*1.65)),format),stream:false,max_tokens:opts.test?512:opts.mode==='power'||format?4096:3000}
   if(tools.length)body.tools=tools
-  if(format)body.response_format={type:'json_object'}
+  if(format&&p.id!=='nvidia')body.response_format={type:'json_object'}
   if(p.id==='openrouter')body.provider={data_collection:'deny',require_parameters:true,max_price:{prompt:0,completion:0,request:0}}
   if(p.id==='groq')body.reasoning_effort='low'
   const label=p.name+' · '+model
@@ -87,7 +93,7 @@ export function providers(send=fetch,now=Date.now){
    if(data.usage?.cost>0){p.key='';p.status='Coste comunicado. Desconectado.';controller.abort();notify({text:p.name+' desconectado por coste informado'});return null}
    const message=normalize(data,tools,format)
    const actual=p.id==='openrouter'&&/^[\w.\/:-]{1,120}$/.test(data.model)?p.name+' · '+data.model:label
-   p.status='Conectado · '+actual
+   p.until=0;p.status='Conectado · '+actual
    notify({text:'Respuesta de '+actual,model:actual,used,output,ctx})
    return {message,model:actual,errors:[]}
   }catch{
@@ -96,7 +102,8 @@ export function providers(send=fetch,now=Date.now){
    const status=r?.status
    const delay=retryTime(r?.headers.get('retry-after'),now())||(status===429?retryTime(r.headers.get('x-ratelimit-reset-requests'),now()):0)
    const auth=[401,402,403].includes(status)
-   p.status=auth?'Revisa la clave o el plan':status===429?'Cuota temporal agotada':r?.ok?'Respuesta incompleta o inválida':status?'HTTP '+status:'Sin conexión o tiempo agotado'
+   p.status=status===410?'HTTP 410 · modelo retirado. Pulsa Probar para actualizar el catálogo':status===404?'HTTP 404 · modelo no disponible':auth?'Revisa la clave o el plan':status===429?'Cuota temporal agotada':r?.ok?'Respuesta incompleta o inválida':status?'HTTP '+status:'Sin conexión o tiempo agotado'
+   if(status===410&&p.id==='nvidia')p.models=p.models.filter(m=>m!==model)
    if(auth||status===429||!r||status>=500||delay)p.until=now()+(delay||(auth?300000:status===429?60000:15000))
    notify({text:label+' · '+p.status+(p.until>now()?' · reintento en '+Math.ceil((p.until-now())/1000)+' s':'')})
    return null
@@ -107,11 +114,22 @@ export function providers(send=fetch,now=Date.now){
    if(!p.key||only&&only!==p.id)continue
    const generation=p.controller
    if(p.until>now()){opts.notify?.({text:p.name+' en pausa · '+Math.ceil((p.until-now())/1000)+' s'});continue}
+   if(p.id==='nvidia'&&(opts.test||!p.models.length)){
+    opts.signal?.throwIfAborted()
+    const available=await discover(send,p.key,generation.signal).catch(()=>[])
+    if(generation.signal.aborted)continue
+    if(available.length)p.models=available
+    else if(opts.test)p.models=[nemotron]
+   }
    for(const model of p.models){
     opts.signal?.throwIfAborted()
     if(generation.signal.aborted||p.until>now())break
     const result=await request(p,model,opts)
     if(result)return result
+    if(p.id==='nvidia'&&!p.models.length&&!generation.signal.aborted){
+     p.status='HTTP 410 · modelo retirado. Prueba de nuevo para revisar el catálogo.'
+     p.until=now()+60000
+    }
    }
   }
   return null

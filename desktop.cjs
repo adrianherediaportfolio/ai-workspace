@@ -37,6 +37,10 @@ function start(){
    opened=true
    try{await win.loadURL(msg.url)}catch(e){if(!closing)fatal(e)}
   }
+  if(msg.editNvidia){
+   const editor=spawn(path.join(process.env.SystemRoot,'System32','notepad.exe'),[path.join(require('node:os').homedir(),'.config','nvidia','agent.env')],{stdio:'ignore',detached:true})
+   editor.on('error',()=>dialog.showErrorBox('NVIDIA','No se pudo abrir el Bloc de notas.'));editor.unref()
+  }
   if(msg.busy)dialog.showMessageBox(win,{message:'Espera a que terminen las tareas o detenlas antes de salir.'})
   if(msg.restart)relaunch=true
   if(msg.confirm){

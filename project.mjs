@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import {cmd,exe} from './runtime.mjs'
-const deny=/^(\.|node_modules$|build$|dist$|target$|vendor$|out$|bin$|obj$|coverage$|con$|prn$|aux$|nul$|com\d$|lpt\d$)|[. ]$|[:*?"<>|]|secret|credential|password|token|keychain|^id_rsa|\.pem$|\.key$|\.pfx$|\.jks$|\.keystore$|^local.properties$|^gradle.properties$/i
+const deny=/^(\.|node_modules$|build$|dist$|target$|vendor$|out$|bin$|obj$|coverage$|con$|prn$|aux$|nul$|com\d$|lpt\d$)|[. ]$|[:*?"<>|]|\.env$|secret|credential|password|token|keychain|^id_rsa|\.pem$|\.key$|\.pfx$|\.jks$|\.keystore$|^local.properties$|^gradle.properties$/i
 export const tools=['list','read','search','status','write'].map(name=>({type:'function',function:{name,description:({list:'List one directory. Empty path for root.',read:'Read a UTF8 file',search:'Find literal text in this project with ripgrep',status:'Git status',write:'Propose complete UTF8 source file for human approval'})[name],parameters:{type:'object',properties:{path:{type:'string'},text:{type:'string'}},required:name==='write'?['path','text']:name==='read'?['path']:name==='search'?['text']:[]}}}))
 export function project(dir){
  if(!/^[A-Za-z]:[\\/]/.test(dir)||dir.length<5)throw Error('Selecciona una carpeta local')
@@ -24,7 +24,7 @@ export function project(dir){
  if(name==='status')return cmd('git',['-c','core.fsmonitor=false','--no-optional-locks','status','--short'],{cwd:root,timeout:6000}).slice(0,1500)
  if(name==='search'){
  if(!exe('rg')||!text)throw Error('Sin ripgrep o texto')
- try{return cmd(exe('rg'),['--no-config','--no-follow','-n','-F','-m','3','--max-columns','220','--max-filesize','256K','-g','!{build,dist,node_modules,target,vendor,bin,obj,coverage}/**','-g','!**/*{secret,credential,token,password}*','-g','!*.{pem,key,jks,pfx,keystore}','-g','!local.properties','-g','!gradle.properties','--',text,'.'],{cwd:root,timeout:6000}).slice(0,1600)}catch{return 'Sin resultados o búsqueda incompleta'}
+ try{return cmd(exe('rg'),['--no-config','--no-follow','-n','-F','-m','3','--max-columns','220','--max-filesize','256K','-g','!{build,dist,node_modules,target,vendor,bin,obj,coverage}/**','-g','!**/*{secret,credential,token,password}*','-g','!*.{env,pem,key,jks,pfx,keystore}','-g','!local.properties','-g','!gradle.properties','--',text,'.'],{cwd:root,timeout:6000}).slice(0,1600)}catch{return 'Sin resultados o búsqueda incompleta'}
  }
  const p=locate(file)
  if(name==='read'&&fs.statSync(p).size<262144){const data=fs.readFileSync(p,'utf8');return data.length>2600?data.slice(0,2600)+' [TRUNCADO]':data}

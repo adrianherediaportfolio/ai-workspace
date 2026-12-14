@@ -3,14 +3,52 @@ import assert from 'node:assert/strict'
 import {providers,dispatch,scopeFor,installCoder} from './providers.mjs'
 import {execute} from './app.mjs'
 import {router,local,small,big,coder} from './router.mjs'
+import {parseKey,nemotron} from './nvidia.mjs'
+test('NVIDIA rechaza credenciales en el panel y no abre conexiones sin configurar el archivo',async()=>{
+ let requests=0
+ const pool=providers(async()=>{requests++},Date.now,()=>parseKey('NVIDIA_API_KEY='))
+ assert.throws(()=>pool.configure({id:'nvidia',secret:'invalid',freeOnly:true}),/archivo local/)
+ assert.throws(()=>pool.configure({id:'nvidia',freeOnly:true}),/válida/)
+ await assert.rejects(pool.test('nvidia'),/Conecta/)
+ assert.equal(requests,0)
+})
+test('archivo de configuración sin evaluar comandos, duplicados ni marcadores',()=>{
+ const fixture=String(42).repeat(16)
+ const line="NVIDIA_API_KEY='"+fixture+"'"
+ assert.equal(parseKey('# comentario\r\n'+line+'\r\n'),fixture)
+ for(const invalid of ['',line+'\n'+line,'NVIDIA_API_KEY=<YOUR_API_KEY>','NVIDIA_API_KEY=$(invalid)','NVIDIA_API_KEY='+fixture+';echo'])assert.throws(()=>parseKey(invalid))
+})
+test('NVIDIA distingue configuración de conexión y cambia de modelo tras HTTP 410',async()=>{
+ const calls=[],alternate='nvidia/nemotron-3-super-120b-a12b'
+ const pool=poolWith(async(url,o)=>{
+  if(o.method==='GET')return Response.json({data:[{id:'unknown'},{id:alternate},{id:nemotron}]})
+  calls.push(JSON.parse(o.body).model)
+  return calls.length===1?new Response('',{status:410}):ok()
+ },['nvidia'])
+ assert(!pool.list()[2].connected)
+ const rows=await pool.test('nvidia')
+ assert.deepEqual(calls,[nemotron,alternate])
+ assert(rows[2].connected)
+ assert.deepEqual(rows[2].models,[alternate])
+ assert(!JSON.stringify(rows).includes(String(42).repeat(16)))
+ await pool.remote(opts)
+ assert.equal(calls.at(-1),alternate)
+})
+test('HTTP 410 sin otro modelo no acredita la conexión ni repite la consulta',async()=>{
+ const pool=poolWith(async()=>new Response('',{status:410}),['nvidia'])
+ const row=(await pool.test('nvidia'))[2]
+ assert(!row.connected);assert.match(row.status,/410/)
+ await pool.remote(opts)
+ assert.equal(pool.list()[2].calls,1)
+})
 const ids=['openrouter','gemini','nvidia','groq']
 const messages=[{role:'system',content:'ES'},{role:'user',content:'Analiza el código'}]
 const signal=new AbortController().signal
 const opts={mode:'auto',messages,signal}
 const ok=(content='ok',model='test',extra={})=>Response.json({model,usage:{prompt_tokens:7,completion_tokens:3},choices:[{finish_reason:'stop',message:{content,...extra}}]},{headers:{'x-ratelimit-remaining-requests':'42'}})
 function poolWith(send,selected=ids,now){
- const pool=providers(send,now)
- for(const id of selected)pool.configure({id,secret:'example-'+id,freeOnly:true})
+ const pool=providers(send,now,()=>String(42).repeat(16))
+ for(const id of selected)pool.configure({id,secret:id==='nvidia'?undefined:'example-'+id,freeOnly:true})
  return pool
 }
 test('sin confirmación no hay alta y la lista nunca incluye la clave',async()=>{
@@ -30,8 +68,8 @@ test('cuatro proveedores en orden, clave separada, coste cero y cuota',async()=>
  })
  const r=await p.remote({...opts,notify:e=>events.push(e)})
  assert.deepEqual(calls.map(c=>new URL(c[0]).hostname),['openrouter.ai','generativelanguage.googleapis.com','integrate.api.nvidia.com','api.groq.com'])
- assert.deepEqual(calls.map(c=>c[1]),ids.map(id=>'Bearer example-'+id))
- assert.deepEqual(calls.map(c=>c[2].model),['z-ai/glm-5.3:free','gemini-3.8-flash','moonshotai/kimi-k2.6','openai/gpt-oss-120b'])
+ assert.deepEqual(calls.map(c=>c[1]),ids.map(id=>id==='nvidia'?'Bearer '+String(42).repeat(16):'Bearer example-'+id))
+ assert.deepEqual(calls.map(c=>c[2].model),['z-ai/glm-5.3:free','gemini-3.8-flash','nvidia/nemotron-3.5-super-vl-120b-a12b','openai/gpt-oss-120b'])
  assert(calls.every(c=>c[3]==='error'))
  assert.deepEqual(calls[0][2].provider.max_price,{prompt:0,completion:0,request:0})
  assert.match(r.model,/Groq/);assert.equal(p.list()[3].remaining,42);assert.equal(p.list()[3].tokens,10)
