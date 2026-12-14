@@ -26,7 +26,12 @@ async function runtime(){
  const tmp=fs.mkdtempSync(path.join(home,'setup-')),zip=path.join(tmp,'runtime.zip'),out=path.join(tmp,'unpacked')
  fs.writeFileSync(zip,bytes)
  ps("Expand-Archive -LiteralPath $env:AWZIP -DestinationPath $env:AWOUT; if((Get-AuthenticodeSignature -LiteralPath (Join-Path $env:AWOUT 'electron.exe')).Status -notin @('Valid','NotSigned')){throw 'Firma de Electron no valida'}",{AWZIP:zip,AWOUT:out})
- fs.renameSync(out,path.dirname(current))
+ for(let i=0;;i++){
+  try{fs.renameSync(out,path.dirname(current));break}catch(e){
+   if(!['EBUSY','EACCES','EPERM'].includes(e.code)||i>=8)throw e
+   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,250)
+  }
+ }
  fs.unlinkSync(zip)
  return current
 }
@@ -48,7 +53,11 @@ async function desktop(root,run=true,allow=null){
  const node=path.join(process.env.ProgramFiles,'nodejs','node.exe')
  if(!fs.existsSync(node))throw Error('Instala Node.js 24 en Program Files.')
  ps("$s=New-Object -ComObject WScript.Shell;$ln=$s.CreateShortcut((Join-Path ([Environment]::GetFolderPath('Desktop')) 'AI Workspace.lnk'));$ln.TargetPath=$env:AWBIN;$ln.Arguments=([string][char]34)+$env:AWENTRY+[char]34;$ln.WorkingDirectory=$env:AWROOT;$ln.IconLocation=$env:AWBIN+',0';$ln.Save()",{AWBIN:binary,AWENTRY:entry,AWROOT:root})
- if(run)cp.spawn(binary,[entry],{cwd:root,windowsHide:false,detached:true,stdio:'ignore'}).unref()
+ if(run)await new Promise((resolve,reject)=>{
+  const child=cp.spawn(binary,[entry],{cwd:root,detached:true,stdio:'ignore'})
+  child.once('error',e=>reject(Error('Windows no pudo iniciar Electron ('+e.code+'). Comprueba el aviso del sistema.')))
+  child.once('spawn',()=>{child.unref();resolve()})
+ })
 }
 if(require.main===module)desktop(__dirname).catch(e=>{console.error(e.message.split('\n')[0]);process.exitCode=1})
 module.exports={desktop,runtime}

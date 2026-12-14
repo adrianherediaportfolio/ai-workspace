@@ -2,6 +2,12 @@
 
 Asistente de programación para Windows con sesiones locales, lectura de GitHub y modelos Qwen mediante Ollama. Esta es la primera versión pública. Sustituye la numeración de los prototipos portátiles 2.x.
 
+## Migrar desde la versión portátil 2.x
+
+En la aplicación anterior pulsa **Cerrar servidor**. Desde una copia limpia del código ejecuta **node migrate.cjs** con Node.js 24 para Windows. Se crea AI-Workspace-Desktop junto a AI-Workspace-2-Portable, se copian las conversaciones y preferencias y se reutilizan las rutas de las herramientas instaladas. Conserva la instalación anterior porque contiene herramientas que se comparten. Las modificaciones de interfaz de la versión antigua permanecen en la copia original. Si falla la descarga, repite el comando. La copia de datos solo se realiza la primera vez.
+
+La aplicación usa Electron y requiere conexión a GitHub al instalarse. Mantén activas las protecciones de Windows. Si el sistema bloquea un componente, detén la instalación y comprueba su procedencia y firma.
+
 ## Empezar
 
 1. Instala Node.js 24, Git y Ollama para Windows. Comprueba que sus ejecutables están en PATH.
